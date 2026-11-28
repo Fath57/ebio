@@ -306,6 +306,50 @@ describe('deliveriesService', () => {
     })
   })
 
+  describe('closeForOrder (order marked delivered by someone else)', () => {
+    it('closes an active run as delivered and pays the courier', async () => {
+      const { service, em, wallet } = buildService()
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT, { deliveryFee: 600, courierFee: 540 })
+      em.findOne.mockResolvedValueOnce(delivery)
+      em.findOneOrFail.mockResolvedValueOnce({ id: 'user-1' })
+      await service.closeForOrder({ id: 'order-1' } as never)
+      expect(delivery.status).toBe(DeliveryStatus.DELIVERED)
+      expect(wallet.credit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({
+        type: 'DELIVERY_EARNING',
+        amount: 540,
+        deliveryId: 'delivery-1',
+      }))
+    })
+
+    it('closes a run the courier declared failed and still pays them', async () => {
+      const { service, em, wallet } = buildService()
+      const delivery = buildDelivery(DeliveryStatus.FAILED, { deliveryFee: 600, courierFee: 540 })
+      em.findOne.mockResolvedValueOnce(delivery)
+      em.findOneOrFail.mockResolvedValueOnce({ id: 'user-1' })
+      await service.closeForOrder({ id: 'order-1' } as never)
+      // DELIVERED is also what the escrow release looks for to keep the fee
+      // out of the shop's credit.
+      expect(delivery.status).toBe(DeliveryStatus.DELIVERED)
+      expect(em.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        type: 'DELIVERED',
+        payload: { source: 'ORDER', previousStatus: DeliveryStatus.FAILED },
+      }))
+      expect(wallet.credit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({
+        type: 'DELIVERY_EARNING',
+        amount: 540,
+      }))
+    })
+
+    it('leaves a cancelled run alone', async () => {
+      const { service, em, wallet } = buildService()
+      const delivery = buildDelivery(DeliveryStatus.CANCELLED, { deliveryFee: 600, courierFee: 540 })
+      em.findOne.mockResolvedValueOnce(delivery)
+      await service.closeForOrder({ id: 'order-1' } as never)
+      expect(delivery.status).toBe(DeliveryStatus.CANCELLED)
+      expect(wallet.credit).not.toHaveBeenCalled()
+    })
+  })
+
   describe('cancelForOrder', () => {
     it('notifies the assigned courier when the order dies', async () => {
       const { service, em, notifications } = buildService()

@@ -2259,6 +2259,12 @@ export class DeliveriesService {
    * run is closed as delivered and the courier is paid exactly as if they had
    * entered the proof themselves. An unclaimed run means the shop delivered
    * by itself: it is withdrawn instead.
+   *
+   * A run the courier declared failed is closed the same way: the order only
+   * reaches DELIVERED afterwards because someone vouched for the hand-over
+   * (typically a courier who could not enter the buyer's code). Left FAILED,
+   * the courier went unpaid and the escrow release, which looks for a
+   * DELIVERED run, handed the delivery fee to the shop.
    */
   async closeForOrder(order: Order): Promise<void> {
     const delivery = await this.em.findOne(Delivery, { order: { id: order.id } }, {
@@ -2276,10 +2282,12 @@ export class DeliveriesService {
       await this.em.flush()
       return
     }
-    if (!ACTIVE_STATUSES.includes(delivery.status) || !delivery.courier) {
+    const closable = ACTIVE_STATUSES.includes(delivery.status) || delivery.status === DeliveryStatus.FAILED
+    if (!closable || !delivery.courier) {
       return
     }
 
+    const previousStatus = delivery.status
     const when = new Date()
     delivery.status = DeliveryStatus.DELIVERED
     delivery.deliveredAt = when
@@ -2287,7 +2295,7 @@ export class DeliveriesService {
       delivery,
       type: DeliveryEventType.DELIVERED,
       occurredAt: when,
-      payload: { source: 'ORDER' },
+      payload: { source: 'ORDER', previousStatus },
     })
     await this.em.flush()
 
