@@ -7,6 +7,7 @@ import { apiReference } from '@scalar/nestjs-api-reference'
 import * as express from 'express'
 import { Logger, LoggerErrorInterceptor } from 'nestjs-pino'
 import { AppModule } from './app.module'
+import { apiBodyParser } from './common/body-parsers'
 import { checkCorsOrigin } from './common/cors-origin'
 import { config } from './config/env.config'
 import { initialiazeTelemetry } from './instrument'
@@ -38,24 +39,8 @@ async function bootstrap() {
     new ZodSerializationExceptionFilter(),
   )
 
-  app.use(
-    (
-      req: express.Request,
-      res: express.Response,
-      next: express.NextFunction,
-    ) => {
-      // If is routes of better auth, next
-      if (req.originalUrl.startsWith(`${PREFIX}/auth`)) {
-        return next()
-      }
-      // If is stripe webhook, we need the raw body
-      if (req.originalUrl.startsWith(`${PREFIX}/payments/webhook/stripe`)) {
-        return express.raw({ type: 'application/json' })(req, res, next)
-      }
-      // Else, apply the express json middleware
-      express.json()(req, res, next)
-    },
-  )
+  // Body parsing, raw bytes kept where a sender signs them (see body-parsers.ts).
+  app.use(apiBodyParser(PREFIX))
 
   // Serve static files (logo for email templates, etc.)
   app.use('/static', express.static(join(__dirname, '..', 'public')))
