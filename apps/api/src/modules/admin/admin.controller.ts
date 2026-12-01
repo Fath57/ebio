@@ -5,6 +5,7 @@ import type {
   AdminOrderDeliveryWindowInput,
   AdminOrderStatusInput,
   BroadcastNotification,
+  BuyerUnreachablePolicyInput,
   CashOnDeliveryLimitInput,
   CommissionRates,
   CourierDebtLimitInput,
@@ -12,6 +13,7 @@ import type {
   CourierPickupPolicyInput,
   DeliveryCommissionRateInput,
   DisputeResolutionInput,
+  OrderAttachmentPolicyInput,
   ResolveReportInput,
   SupplierCommissionRateInput,
   SupplierDebtLimitInput,
@@ -48,6 +50,7 @@ import {
   adminOrderDeliveryWindowSchema,
   adminOrderStatusSchema,
   broadcastNotificationSchema,
+  buyerUnreachablePolicySchema,
   cashOnDeliveryLimitSchema,
   commissionRateSchema,
   courierDebtLimitSchema,
@@ -55,6 +58,7 @@ import {
   courierPickupPolicySchema,
   deliveryCommissionSchema,
   disputeResolutionSchema,
+  orderAttachmentPolicySchema,
   resolveReportSchema,
   supplierCommissionRateSchema,
   supplierDebtLimitSchema,
@@ -615,6 +619,24 @@ export class AdminController {
     @TypedBody(courierPickupPolicySchema) body: CourierPickupPolicyInput,
   ) {
     await this.adminService.updateCourierPickupPolicy(body)
+    return { success: true }
+  }
+
+  @CanManage('Settings')
+  @Put('settings/buyer-unreachable')
+  async updateBuyerUnreachablePolicy(
+    @TypedBody(buyerUnreachablePolicySchema) body: BuyerUnreachablePolicyInput,
+  ) {
+    await this.adminService.updateBuyerUnreachablePolicy(body)
+    return { success: true }
+  }
+
+  @CanManage('Settings')
+  @Put('settings/order-attachment')
+  async updateOrderAttachmentPolicy(
+    @TypedBody(orderAttachmentPolicySchema) body: OrderAttachmentPolicyInput,
+  ) {
+    await this.adminService.updateOrderAttachmentPolicy(body)
     return { success: true }
   }
 

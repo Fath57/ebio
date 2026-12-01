@@ -884,6 +884,7 @@
           "bannerRequests": "Banner requests",
           "supplierValidations": "Supplier validations",
           "courierApplications": "Courier applications",
+          "deliveryIncidents": "Undelivered parcels to follow up",
           "withdrawals": "Pending withdrawals",
           "disputes": "Disputes",
           "productReviews": "Products to review"
@@ -1035,7 +1036,32 @@
           "SUPPLIER": "Delivery offered by the shop",
           "PLATFORM": "Delivery offered by eBio"
         },
-        "promoCompensation": "eBio promo compensation"
+        "promoCompensation": "eBio promo compensation",
+        "failedToDelivered": {
+          "title": "Mark a failed run as « Delivered »?",
+          "description": "Courier {{courier}} will be paid {{amount}}. The shop will not keep the delivery fee.",
+          "confirm": "Mark as delivered"
+        },
+        "travelsWith": "Travels with",
+        "attachedOrders": "Attached orders",
+        "goodsRefund": {
+          "title": "Goods advanced by the courier",
+          "hint": "Undelivered cash order: the shop pays the courier back for the goods when it gets the parcel back.",
+          "amount": "Amount",
+          "statusLabel": "Status",
+          "status": {
+            "PENDING": "Waiting for the shop",
+            "CONFIRMED": "Refunded",
+            "DISPUTED": "Disputed by the shop",
+            "CANCELLED": "Cancelled"
+          },
+          "confirm": "Refund the courier",
+          "cancel": "Cancel the refund",
+          "confirmTitle": "Refund the courier?",
+          "confirmDescription": "{{amount}} move from the shop wallet to the courier's.",
+          "cancelTitle": "Cancel the refund?",
+          "cancelDescription": "No money moves: the shop will not refund the courier."
+        }
       },
       "commissionShort": "incl. {{amount}} commission",
       "filters": {
@@ -1744,7 +1770,10 @@
         "assistantOpen": "Open",
         "assistantClosed": "Closed",
         "terroirExportOpen": "Open",
-        "terroirExportClosed": "Closed"
+        "terroirExportClosed": "Closed",
+        "buyerUnreachable": "{{minutes}} min wait, procedure optional",
+        "buyerUnreachableEnforced": "{{minutes}} min wait, procedure required",
+        "orderAttachment": "Delivery at {{supplement}} FCFA within {{radius}} m"
       },
       "appVersions": {
         "title": "App versions",
@@ -1810,6 +1839,34 @@
           "invalidNumber": "Invalid number.",
           "invalidPhone": "Invalid phone number."
         }
+      },
+      "buyerUnreachable": {
+        "title": "Buyer not found",
+        "description": "When the courier cannot find the buyer, they call from the app then tap « Client introuvable »: the buyer is alerted (push and SMS) and the courier waits. When the wait is over, they close the run and are paid for it.",
+        "wait": "Courier wait",
+        "waitHint": "Between 3 and 15 minutes. 7 minutes by default.",
+        "unit": "minutes",
+        "gate": "Require the procedure before « customer absent » and « address not found »",
+        "gateHint": "Turn on once the new courier app is published: older versions do not know the procedure.",
+        "saved": "Buyer not found setting saved",
+        "error": "Could not save this setting. Try again."
+      },
+      "orderAttachment": {
+        "title": "Attached orders",
+        "description": "When a buyer orders again from the same shop, to the same address, before the first order leaves, the new one travels with it: one trip, a free delivery or one reduced to the supplement, all of it the courier's.",
+        "supplement": "Delivery of an attached order",
+        "supplementHint": "What the buyer pays, all of it the courier's. 0 by default: the attached order's delivery is free.",
+        "radiusMeters": "Maximum distance between the two addresses",
+        "radiusMetersHint": "Between 30 and 500 metres. 100 metres by default.",
+        "maxOrders": "Orders per trip",
+        "maxOrdersHint": "The first one included. 5 by default.",
+        "units": {
+          "fcfa": "FCFA",
+          "meters": "metres",
+          "orders": "orders"
+        },
+        "saved": "Attached orders setting saved",
+        "error": "Could not save this setting. Try again."
       }
     },
     "site": {

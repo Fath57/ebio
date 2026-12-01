@@ -884,6 +884,7 @@
           "bannerRequests": "Demandes de bannières",
           "supplierValidations": "Validations fournisseurs",
           "courierApplications": "Candidatures livreurs",
+          "deliveryIncidents": "Colis non remis à suivre",
           "withdrawals": "Reversements en attente",
           "disputes": "Litiges",
           "productReviews": "Produits à valider"
@@ -1035,7 +1036,32 @@
           "SUPPLIER": "Livraison offerte par la boutique",
           "PLATFORM": "Livraison offerte par eBio"
         },
-        "promoCompensation": "Compensation promo eBio"
+        "promoCompensation": "Compensation promo eBio",
+        "failedToDelivered": {
+          "title": "Passer à « Livrée » une course en échec ?",
+          "description": "Le livreur {{courier}} sera payé {{amount}}. La boutique ne touchera pas les frais de livraison.",
+          "confirm": "Passer à « Livrée »"
+        },
+        "travelsWith": "Part avec",
+        "attachedOrders": "Commandes rattachées",
+        "goodsRefund": {
+          "title": "Articles avancés par le livreur",
+          "hint": "Commande en espèces non remise : la boutique rend au livreur le prix des articles quand elle récupère le colis.",
+          "amount": "Montant",
+          "statusLabel": "État",
+          "status": {
+            "PENDING": "En attente de la boutique",
+            "CONFIRMED": "Remboursé",
+            "DISPUTED": "Contesté par la boutique",
+            "CANCELLED": "Annulé"
+          },
+          "confirm": "Rembourser le livreur",
+          "cancel": "Annuler le remboursement",
+          "confirmTitle": "Rembourser le livreur ?",
+          "confirmDescription": "{{amount}} passent du portefeuille de la boutique à celui du livreur.",
+          "cancelTitle": "Annuler le remboursement ?",
+          "cancelDescription": "Aucun argent ne bouge : le livreur ne sera pas remboursé par la boutique."
+        }
       },
       "commissionShort": "dont {{amount}} de commission",
       "filters": {
@@ -1744,7 +1770,10 @@
         "assistantOpen": "Ouverte",
         "assistantClosed": "Fermée",
         "terroirExportOpen": "Ouvert",
-        "terroirExportClosed": "Fermé"
+        "terroirExportClosed": "Fermé",
+        "buyerUnreachable": "Attente de {{minutes}} min, procédure facultative",
+        "buyerUnreachableEnforced": "Attente de {{minutes}} min, procédure obligatoire",
+        "orderAttachment": "Livraison à {{supplement}} FCFA dans un rayon de {{radius}} m"
       },
       "appVersions": {
         "title": "Versions des applications",
@@ -1810,6 +1839,34 @@
           "invalidNumber": "Nombre invalide.",
           "invalidPhone": "Numéro de téléphone invalide."
         }
+      },
+      "buyerUnreachable": {
+        "title": "Client introuvable",
+        "description": "Quand le livreur ne trouve pas le client, il l'appelle depuis l'app puis touche « Client introuvable » : le client est prévenu (notification et SMS) et le livreur attend. À la fin de l'attente, il clôture la course et elle lui est payée.",
+        "wait": "Attente du livreur",
+        "waitHint": "Entre 3 et 15 minutes. 7 minutes par défaut.",
+        "unit": "minutes",
+        "gate": "Exiger la procédure avant « Client absent » et « Adresse introuvable »",
+        "gateHint": "À activer une fois la nouvelle version de l'app Livreur publiée : les anciennes versions ne connaissent pas la procédure.",
+        "saved": "Réglage « Client introuvable » enregistré",
+        "error": "Impossible d'enregistrer ce réglage. Réessayez."
+      },
+      "orderAttachment": {
+        "title": "Commandes rattachées",
+        "description": "Quand un client recommande dans la même boutique, à la même adresse, avant que sa première commande ne parte, la nouvelle commande voyage avec : un seul trajet, une livraison offerte ou réduite au supplément, entièrement versé au livreur.",
+        "supplement": "Livraison d'une commande rattachée",
+        "supplementHint": "Ce que paie le client, versé en entier au livreur. 0 par défaut : la livraison de la commande rattachée est offerte.",
+        "radiusMeters": "Distance maximale entre les deux adresses",
+        "radiusMetersHint": "Entre 30 et 500 mètres. 100 mètres par défaut.",
+        "maxOrders": "Commandes par trajet",
+        "maxOrdersHint": "La première comprise. 5 par défaut.",
+        "units": {
+          "fcfa": "FCFA",
+          "meters": "mètres",
+          "orders": "commandes"
+        },
+        "saved": "Réglage des commandes rattachées enregistré",
+        "error": "Impossible d'enregistrer ce réglage. Réessayez."
       }
     },
     "site": {

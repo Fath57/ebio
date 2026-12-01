@@ -293,6 +293,10 @@ export class DispatchService {
     if (!delivery || delivery.status !== DeliveryStatus.AWAITING_COURIER) {
       return
     }
+    // It travels with another run (012): that one is searched, not this one.
+    if (delivery.attachedTo) {
+      return
+    }
     if (delivery.deliveryRun) {
       await this.startRunDispatch(delivery.deliveryRun.id)
       return
@@ -1061,6 +1065,12 @@ export class DispatchService {
       payload: { releasedCourierId: releasedCourier?.id ?? null },
     })
     await this.em.flush()
+    // The orders travelling with it wait for the next courier too (012).
+    await this.em.getConnection().execute(
+      `UPDATE deliveries SET courier_id = NULL, status = 'AWAITING_COURIER', accepted_at = NULL, "updatedAt" = NOW()
+       WHERE attached_to_id = ? AND status = 'ACCEPTED'`,
+      [delivery.id],
+    )
 
     if (releasedCourier) {
       await this.notificationsService.send({

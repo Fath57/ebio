@@ -1,6 +1,7 @@
 import type { Delivery, DeliveryFailReason, ExportHub } from '../types'
 import Banknote from 'lucide-react-native/dist/esm/icons/banknote'
 import HandCoins from 'lucide-react-native/dist/esm/icons/hand-coins'
+import LifeBuoy from 'lucide-react-native/dist/esm/icons/life-buoy'
 import MapPin from 'lucide-react-native/dist/esm/icons/map-pin'
 import MessageCircle from 'lucide-react-native/dist/esm/icons/message-circle'
 import Navigation from 'lucide-react-native/dist/esm/icons/navigation'
@@ -14,19 +15,25 @@ import { useTheme } from '../../../theme/theme-context'
 import { formatTime, isFutureIso } from '../../../utils/format-time'
 import { openWhatsApp } from '../../../utils/whatsapp'
 import { openDeliveryConversation } from '../../chat/delivery-chat'
+import { openSupportConversation } from '../../chat/support-chat'
 import { appAlert } from '../../common/components/app-alert'
 import { WhatsAppIcon } from '../../common/components/whatsapp-icon'
 import { useTabBarClearance } from '../../common/hooks/use-tab-bar-clearance'
 import { useValisePalette } from '../../terroir/components/valise/valise-palette'
 import { useLiveLocation } from '../hooks/use-live-location'
-import { COLLECTION_FAIL_LABELS, FAIL_REASON_LABELS, giftContactLine, isExportCollection } from '../types'
+import { BUYER_RELATED_FAIL_REASONS, COLLECTION_FAIL_LABELS, FAIL_REASON_LABELS, giftContactLine, isExportCollection } from '../types'
+import { AttachedOrdersCard } from './attached-orders-card'
+import { BuyerUnreachableCard } from './buyer-unreachable-card'
 import { CollectionTag } from './collection-tag'
 import { DeliveryItemsCard } from './delivery-items-card'
 
 interface ActiveDeliveryScreenProps {
   delivery: Delivery
   pendingCount: number
-  onTransition: (action: 'pickup' | 'start' | 'fail', body?: Record<string, unknown>) => Promise<{ ok: boolean, queued: boolean, errorMessage?: string }>
+  onTransition: (
+    action: 'pickup' | 'start' | 'fail' | 'call-attempt' | 'buyer-unreachable' | 'close-unreachable',
+    body?: Record<string, unknown>,
+  ) => Promise<{ ok: boolean, queued: boolean, errorMessage?: string }>
   onProof: () => void
   onChanged: () => void
   /**
@@ -89,7 +96,8 @@ function callNumber(phone: string | null) {
   }
 }
 
-const FAIL_REASONS = Object.keys(FAIL_REASON_LABELS) as DeliveryFailReason[]
+// CUSTOMER_UNREACHABLE is not picked: it closes the « Client introuvable » procedure.
+const FAIL_REASONS = (Object.keys(FAIL_REASON_LABELS) as DeliveryFailReason[]).filter(reason => reason !== 'CUSTOMER_UNREACHABLE')
 
 interface HubBlockProps {
   hub: ExportHub | null
@@ -175,10 +183,18 @@ export function ActiveDeliveryScreen({ delivery, pendingCount, onTransition, onP
     delivery.status === 'ACCEPTED' || delivery.status === 'PICKED_UP' || delivery.status === 'IN_TRANSIT',
   )
   const [failVisible, setFailVisible] = useState(false)
+  // A call made from here, maybe still in the offline queue.
+  const [calledLocally, setCalledLocally] = useState(false)
+  const [openingSupport, setOpeningSupport] = useState(false)
 
   const currentIndex = stepIndex(delivery.status, collection)
   const isCancelled = delivery.status === 'CANCELLED'
   const courierFee = delivery.courierFee ?? 0
+  // The run's whole earning: the attached orders' supplements included (012).
+  const totalCourierFee = delivery.totalCourierFee ?? courierFee
+  const onTheWay = delivery.status === 'PICKED_UP' || delivery.status === 'IN_TRANSIT'
+  // « Client absent » and « Adresse introuvable » wait for the procedure to end.
+  const buyerWaitOver = Boolean(delivery.buyerWait?.waitEndsAt) && !isFutureIso(delivery.buyerWait?.waitEndsAt ?? null)
   const isCash = !collection && delivery.paymentMethod === 'CASH_ON_DELIVERY'
   // Gift delivery: the contact is the recipient, not the payer (who is often abroad).
   const giftLine = giftContactLine(delivery.buyerContact)
@@ -199,6 +215,30 @@ export function ActiveDeliveryScreen({ delivery, pendingCount, onTransition, onP
     }
     else {
       appAlert('Erreur', result.errorMessage ?? 'La mise à jour a échoué. Réessayez.')
+    }
+  }
+
+  /** The call is journaled before dialling: the server needs it to alert the buyer. */
+  function callBuyer(): void {
+    setCalledLocally(true)
+    callNumber(delivery.buyerContact?.phone ?? null)
+    void onTransition('call-attempt')
+  }
+
+  async function openSupport(): Promise<void> {
+    if (openingSupport) {
+      return
+    }
+    setOpeningSupport(true)
+    try {
+      const conversation = await openSupportConversation()
+      onOpenChat(conversation.id, 'Support eBio')
+    }
+    catch (error) {
+      appAlert('Support indisponible', error instanceof Error ? error.message : undefined)
+    }
+    finally {
+      setOpeningSupport(false)
     }
   }
 
@@ -263,7 +303,7 @@ export function ActiveDeliveryScreen({ delivery, pendingCount, onTransition, onP
           <HandCoins size={18} color={colors.green[600]} strokeWidth={2} />
           <View style={styles.addressText}>
             <Text style={[styles.addressValue, { color: semantic.textPrimaryColor }]}>
-              {`Vous gagnez ${formatAmount(courierFee)}`}
+              {`Vous gagnez ${formatAmount(totalCourierFee)}`}
             </Text>
             {cashCommission > 0
               ? (
@@ -387,7 +427,7 @@ export function ActiveDeliveryScreen({ delivery, pendingCount, onTransition, onP
                     ? (
                         <Pressable
                           style={[styles.itineraryButton, { backgroundColor: semantic.bgPrimaryLight }]}
-                          onPress={() => callNumber(delivery.buyerContact?.phone ?? null)}
+                          onPress={callBuyer}
                           accessibilityRole="button"
                           accessibilityLabel={contactCallLabel}
                         >
@@ -431,6 +471,7 @@ export function ActiveDeliveryScreen({ delivery, pendingCount, onTransition, onP
       </View>
 
       <DeliveryItemsCard items={delivery.items ?? []} itemsCount={delivery.itemsCount} />
+      <AttachedOrdersCard orders={delivery.attachedOrders ?? []} isCash={isCash} />
 
       {delivery.status === 'ACCEPTED'
         ? (
@@ -461,6 +502,31 @@ export function ActiveDeliveryScreen({ delivery, pendingCount, onTransition, onP
           )
         : null}
 
+      {!collection && onTheWay && delivery.buyerContact
+        ? (
+            <BuyerUnreachableCard
+              delivery={delivery}
+              calledLocally={calledLocally}
+              onCall={callBuyer}
+              onAction={action => onTransition(action)}
+              onChanged={onChanged}
+            />
+          )
+        : null}
+
+      <Pressable
+        style={[styles.danger, { borderColor: semantic.borderNormal }]}
+        onPress={openSupport}
+        disabled={openingSupport}
+        accessibilityRole="button"
+        accessibilityLabel="Contacter le support eBio"
+      >
+        <View style={styles.inlineRow}>
+          <LifeBuoy size={16} color={semantic.textSecondary} strokeWidth={2} />
+          <Text style={[styles.dangerText, { color: semantic.textSecondary }]}>Contacter le support</Text>
+        </View>
+      </Pressable>
+
       <Pressable
         style={[styles.danger, { borderColor: colors.coral[400] }]}
         onPress={() => setFailVisible(true)}
@@ -481,17 +547,30 @@ export function ActiveDeliveryScreen({ delivery, pendingCount, onTransition, onP
                   </Text>
                 )
               : null}
-            {FAIL_REASONS.map(reason => (
-              <Pressable
-                key={reason}
-                style={[styles.modalOption, { borderColor: semantic.borderLight }]}
-                onPress={() => reportFail(reason)}
-                accessibilityRole="button"
-                accessibilityLabel={failLabels[reason]}
-              >
-                <Text style={[styles.modalOptionText, { color: semantic.textPrimary }]}>{failLabels[reason]}</Text>
-              </Pressable>
-            ))}
+            {FAIL_REASONS.map((reason) => {
+              // Blaming the buyer needs « Client introuvable » and the wait first (012).
+              const locked = !collection && BUYER_RELATED_FAIL_REASONS.includes(reason) && !buyerWaitOver
+              return (
+                <Pressable
+                  key={reason}
+                  style={[styles.modalOption, { borderColor: semantic.borderLight }]}
+                  onPress={() => reportFail(reason)}
+                  disabled={locked}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: locked }}
+                  accessibilityLabel={failLabels[reason]}
+                >
+                  <Text style={[styles.modalOptionText, { color: locked ? semantic.textTertiary : semantic.textPrimary }]}>{failLabels[reason]}</Text>
+                  {locked
+                    ? (
+                        <Text style={[styles.modalLockedHint, { color: semantic.textTertiary }]}>
+                          Touchez d’abord « Client introuvable » et attendez la fin du décompte
+                        </Text>
+                      )
+                    : null}
+                </Pressable>
+              )
+            })}
             <Pressable
               style={styles.modalCancel}
               onPress={() => setFailVisible(false)}
@@ -695,6 +774,15 @@ const styles = StyleSheet.create({
   },
   modalOptionText: {
     ...typography.bodyL,
+  },
+  modalLockedHint: {
+    ...typography.caption,
+    marginBottom: spacing[2],
+  },
+  inlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
   },
   modalCancel: {
     minHeight: 44,

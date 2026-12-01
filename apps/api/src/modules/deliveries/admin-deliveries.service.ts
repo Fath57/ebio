@@ -190,6 +190,9 @@ export class AdminDeliveriesService {
     if (!ASSIGNABLE_STATUSES.includes(delivery.status)) {
       throw new BadRequestException('Cette course ne peut plus être attribuée : elle est déjà en cours ou terminée')
     }
+    if (delivery.attachedTo) {
+      throw new BadRequestException('Cette commande part avec une autre : attribuez la course principale')
+    }
 
     const courier = await this.em.findOne(CourierProfile, { id: courierId }, { populate: ['user'] })
     if (!courier) {
@@ -247,6 +250,12 @@ export class AdminDeliveriesService {
     })
 
     await this.notifyAssignment(updated, courier, released, note)
+    // The orders travelling with it go with the same courier (012).
+    await this.em.getConnection().execute(
+      `UPDATE deliveries SET courier_id = ?, status = 'ACCEPTED', accepted_at = NOW(), "updatedAt" = NOW()
+       WHERE attached_to_id = ? AND status IN ('AWAITING_COURIER', 'ACCEPTED')`,
+      [courier.id, deliveryId],
+    )
     // A forced assignment ends any exclusive offer still running.
     await this.dispatchService.cancelPendingOffer(deliveryId)
     await this.auditService.record({

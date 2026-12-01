@@ -471,6 +471,16 @@ export const zAssignDelivery = z.object({
 });
 
 /**
+ * GoodsRefundDecision
+ *
+ * Back-office decision on the refund of the goods a courier advanced
+ */
+export const zGoodsRefundDecision = z.object({
+  decision: z.enum(["CONFIRM", "CANCEL"]),
+  note: z.optional(z.string().max(500)),
+});
+
+/**
  * UpdateCourierAvailability
  *
  * Toggle courier availability (online / offline)
@@ -551,6 +561,37 @@ export const zCompleteDelivery = z.union([
     ),
   }),
 ]);
+
+/**
+ * FailDelivery
+ *
+ * Report a failed delivery attempt
+ */
+export const zFailDelivery = z.object({
+  reason: z.enum([
+    "CUSTOMER_ABSENT",
+    "ADDRESS_NOT_FOUND",
+    "CUSTOMER_REFUSED",
+    "OTHER",
+  ]),
+  comment: z.optional(z.string().max(500)),
+  occurredAt: z.optional(
+    z.iso
+      .datetime()
+      .regex(
+        /^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$/,
+      ),
+  ),
+});
+
+/**
+ * DisputeParcelReturn
+ *
+ * Why the shop disputes the returned parcel or the goods refund
+ */
+export const zDisputeParcelReturn = z.object({
+  comment: z.string().min(1).max(500),
+});
 
 /**
  * RateCourier
@@ -1089,6 +1130,27 @@ export const zCourierOfferTimeout = z.object({
 export const zCourierPickupPolicy = z.object({
   timeoutMinutes: z.int().gte(10).lte(180),
   warningMinutes: z.int().gte(1).lte(179),
+});
+
+/**
+ * BuyerUnreachablePolicy
+ *
+ * Wait of the courier who cannot find the buyer, and whether customer-related failures need it first
+ */
+export const zBuyerUnreachablePolicy = z.object({
+  waitMinutes: z.int().gte(3).lte(15),
+  gateEnforced: z.boolean(),
+});
+
+/**
+ * OrderAttachmentPolicy
+ *
+ * When a new order travels with an earlier one, and what its delivery costs
+ */
+export const zOrderAttachmentPolicy = z.object({
+  radiusMeters: z.int().gte(30).lte(500),
+  supplement: z.int().gte(0).lte(1000),
+  maxOrders: z.int().gte(2).lte(10),
 });
 
 /**
@@ -2904,35 +2966,6 @@ export const zUpdateCourier = z.object({
   zoneLongitude: z.optional(z.number().gte(-180).lte(180)),
   zoneRadiusKm: z.optional(z.number().gte(1).lte(100)),
   identityDocument: z.optional(z.string().max(255)),
-});
-
-/**
- * DeliveryFailReason
- *
- * Why a delivery could not be completed
- */
-export const zDeliveryFailReason = z.enum([
-  "CUSTOMER_ABSENT",
-  "ADDRESS_NOT_FOUND",
-  "CUSTOMER_REFUSED",
-  "OTHER",
-]);
-
-/**
- * FailDelivery
- *
- * Report a failed delivery attempt
- */
-export const zFailDelivery = z.object({
-  reason: zDeliveryFailReason,
-  comment: z.optional(z.string().max(500)),
-  occurredAt: z.optional(
-    z.iso
-      .datetime()
-      .regex(
-        /^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$/,
-      ),
-  ),
 });
 
 /**
@@ -8300,6 +8333,64 @@ export const zDeliveriesControllerFailData = z.object({
   query: z.optional(z.never()),
 });
 
+export const zDeliveriesControllerCallAttemptData = z.object({
+  body: z.object({
+    occurredAt: z.optional(
+      z.iso
+        .datetime()
+        .regex(
+          /^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$/,
+        ),
+    ),
+  }),
+  path: z.object({
+    id: z.string(),
+  }),
+  query: z.optional(z.never()),
+});
+
+export const zDeliveriesControllerBuyerUnreachableData = z.object({
+  body: z.object({
+    occurredAt: z.optional(
+      z.iso
+        .datetime()
+        .regex(
+          /^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$/,
+        ),
+    ),
+  }),
+  path: z.object({
+    id: z.string(),
+  }),
+  query: z.optional(z.never()),
+});
+
+export const zDeliveriesControllerCloseUnreachableData = z.object({
+  body: z.optional(z.never()),
+  path: z.object({
+    id: z.string(),
+  }),
+  query: z.optional(z.never()),
+});
+
+export const zDeliveriesControllerParcelReturnedData = z.object({
+  body: z.optional(z.never()),
+  path: z.object({
+    id: z.string(),
+  }),
+  query: z.optional(z.never()),
+});
+
+export const zDeliveriesControllerParcelDisputeData = z.object({
+  body: z.object({
+    comment: z.string().min(1).max(500),
+  }),
+  path: z.object({
+    id: z.string(),
+  }),
+  query: z.optional(z.never()),
+});
+
 export const zDeliveriesControllerRebroadcastData = z.object({
   body: z.optional(z.never()),
   path: z.object({
@@ -8517,6 +8608,17 @@ export const zAdminCouriersControllerAssignDeliveryData = z.object({
         /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/,
       ),
     note: z.optional(z.string().max(300)),
+  }),
+  path: z.object({
+    id: z.string(),
+  }),
+  query: z.optional(z.never()),
+});
+
+export const zAdminCouriersControllerResolveGoodsRefundData = z.object({
+  body: z.object({
+    decision: z.enum(["CONFIRM", "CANCEL"]),
+    note: z.optional(z.string().max(500)),
   }),
   path: z.object({
     id: z.string(),
@@ -11606,6 +11708,12 @@ export const zAdminControllerGetSuppliersData = z.object({
   }),
 });
 
+export const zAdminControllerExportSuppliersData = z.object({
+  body: z.optional(z.never()),
+  path: z.optional(z.never()),
+  query: z.optional(z.never()),
+});
+
 export const zAdminControllerGetSupplierByIdData = z.object({
   body: z.optional(z.never()),
   path: z.object({
@@ -11761,6 +11869,25 @@ export const zAdminControllerUpdateCourierPickupPolicyData = z.object({
   body: z.object({
     timeoutMinutes: z.int().gte(10).lte(180),
     warningMinutes: z.int().gte(1).lte(179),
+  }),
+  path: z.optional(z.never()),
+  query: z.optional(z.never()),
+});
+
+export const zAdminControllerUpdateBuyerUnreachablePolicyData = z.object({
+  body: z.object({
+    waitMinutes: z.int().gte(3).lte(15),
+    gateEnforced: z.boolean(),
+  }),
+  path: z.optional(z.never()),
+  query: z.optional(z.never()),
+});
+
+export const zAdminControllerUpdateOrderAttachmentPolicyData = z.object({
+  body: z.object({
+    radiusMeters: z.int().gte(30).lte(500),
+    supplement: z.int().gte(0).lte(1000),
+    maxOrders: z.int().gte(2).lte(10),
   }),
   path: z.optional(z.never()),
   query: z.optional(z.never()),

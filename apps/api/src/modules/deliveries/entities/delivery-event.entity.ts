@@ -32,6 +32,18 @@ export enum DeliveryEventType {
   PICKUP_REMINDER = 'PICKUP_REMINDER',
   /** The back office changed the buyer's delivery window. */
   WINDOW_CHANGED = 'WINDOW_CHANGED',
+  /** The courier tried to call the buyer from the app (012). */
+  CALL_ATTEMPTED = 'CALL_ATTEMPTED',
+  /** The courier could not find the buyer: buyer alerted, wait started. */
+  BUYER_ALERTED = 'BUYER_ALERTED',
+  /** Wait over without the buyer: run closed as unreachable, courier paid. */
+  UNREACHABLE_CLOSED = 'UNREACHABLE_CLOSED',
+  /** An order of the same buyer and shop joined this run. */
+  ATTACHED = 'ATTACHED',
+  /** An attached order left the run and became a delivery of its own. */
+  DETACHED = 'DETACHED',
+  GOODS_REFUND_CONFIRMED = 'GOODS_REFUND_CONFIRMED',
+  GOODS_REFUND_DISPUTED = 'GOODS_REFUND_DISPUTED',
 }
 
 /** Append-only transition log, the traceable per-step history (SC-002). */

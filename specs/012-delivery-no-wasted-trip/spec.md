@@ -22,6 +22,7 @@ Référence : Uber Eats impose au livreur d'appeler le client, puis de lancer un
 
 - Q: Commande en espèces clôturée en « client injoignable » : qui paie le livreur et comment récupère-t-il l'argent avancé ? → A: eBio paie la part du livreur ; la boutique lui rembourse le prix des articles au retour du colis.
 - Q: Qui finance le supplément du livreur pour une commande rattachée ? → A: Le client paie une livraison réduite, égale au supplément (150 FCFA par défaut) ; aucun coût pour eBio.
+- Q: Montant du supplément par défaut ? → A: 0 (session du 2026-12-01) : le livreur passe à la même boutique et fait le même trajet, la livraison de la commande rattachée est offerte ; le montant reste réglable de 0 à 1 000 FCFA.
 
 ## Vocabulaire
 
@@ -55,7 +56,7 @@ Regis arrive dans le quartier mais ne trouve pas la maison. Dans l'app, l'écran
 
 ### User Story 2 - La deuxième commande voyage avec la première (Priority: P1)
 
-Le client a commandé à 11h37 chez LAMICHKA. À 12h14, il revient dans l'app pour ajouter des articles de la même boutique, livrés à la même adresse. La première commande n'est pas encore partie de la boutique. Le panier lui affiche : « Votre commande précédente n'est pas encore partie : celle-ci voyagera avec, livraison à 150 FCFA au lieu de 600. » Il paie ses articles et 150 FCFA de livraison. La boutique voit les deux commandes groupées, le livreur (déjà assigné ou non) les récupère ensemble et les remet en un seul passage.
+Le client a commandé à 11h37 chez LAMICHKA. À 12h14, il revient dans l'app pour ajouter des articles de la même boutique, livrés à la même adresse. La première commande n'est pas encore partie de la boutique. Le panier lui affiche : « Votre commande précédente n'est pas encore partie : celle-ci voyagera avec, livraison offerte. » Il ne paie que ses articles (le supplément, 0 par défaut, est réglable). La boutique voit les deux commandes groupées, le livreur (déjà assigné ou non) les récupère ensemble et les remet en un seul passage.
 
 **Why this priority**: 3 commandes livrées sur 7 sont dans ce cas. Aujourd'hui le client paie deux livraisons pour un seul trajet, et le livreur peut faire deux déplacements ou toucher deux courses pour un seul.
 
@@ -141,7 +142,7 @@ Depuis les paramètres du back-office, eBio règle la durée du minuteur d'atten
 - **FR-011**: Au calcul du panier, le système MUST détecter une commande du même client, dans la même boutique, avec une adresse de livraison à moins de 100 m (réglable), dont la livraison n'est pas encore récupérée par un livreur et qui n'est ni annulée ni livrée.
 - **FR-012**: Dans ce cas, le panier MUST annoncer le rattachement avant le paiement et appliquer des frais de livraison réduits, calculés par la plateforme et égaux au supplément du livreur (FR-014).
 - **FR-013**: Une commande rattachée payée MUST rejoindre la course de la première : même livreur s'il est assigné (et notifié avec le supplément), ou une seule offre groupée aux livreurs sinon.
-- **FR-014**: Le livreur d'une course avec commandes rattachées MUST être payé une seule fois sa part de course, plus un supplément par commande ajoutée (réglage plateforme, 150 FCFA par défaut).
+- **FR-014**: Le livreur d'une course avec commandes rattachées MUST être payé une seule fois sa part de course, plus un supplément par commande ajoutée (réglage plateforme, 0 par défaut : un seul trajet, une seule course payée).
 - **FR-015**: Le supplément du livreur MUST être financé par les frais de livraison réduits payés par le client pour la commande rattachée ; une commande rattachée ne coûte rien à eBio et ne réduit pas la part du livreur sur la première commande. eBio ne prend pas de commission sur ce supplément.
 - **FR-016**: La boutique MUST voir les commandes rattachées regroupées et savoir qu'elles partent ensemble.
 - **FR-017**: Si la commande rattachée n'est pas prête quand le livreur récupère la première, le système MUST la détacher et la traiter comme une livraison normale, sans frais supplémentaires pour le client.

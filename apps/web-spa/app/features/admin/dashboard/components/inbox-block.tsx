@@ -18,6 +18,8 @@ const QUEUE_LINKS: Record<InboxQueueKey, string> = {
   courierApplications: '/admin/livreurs',
   withdrawals: '/admin/reversements',
   disputes: '/admin/commandes?statut=DISPUTED',
+  // Runs closed « client injoignable » and disputed parcel returns (012).
+  deliveryIncidents: '/admin/livraisons?statut=FAILED',
 }
 
 export function InboxBlock() {

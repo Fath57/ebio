@@ -22,6 +22,8 @@ export class PublicSettingsController {
     const familyWalletEnabled = await this.platformSettings.getFamilyWalletEnabled()
     // Same for the terroir space abroad (011).
     const terroirExportEnabled = await this.platformSettings.getTerroirExportEnabled()
+    // The courier app shows the buyer wait countdown with it (012).
+    const { waitMinutes: buyerWaitMinutes } = await this.platformSettings.getBuyerUnreachablePolicy()
     // Effective rates (margin included) for prices shown in EUR, USD or CAD.
     // Computed here rather than through ExchangeRatesService: the currency
     // module depends on this one, not the other way round.
@@ -38,6 +40,7 @@ export class PublicSettingsController {
       assistantAvatarUrl: assistant.avatarUrl,
       familyWalletEnabled,
       terroirExportEnabled,
+      buyerWaitMinutes,
       currencies,
     }
   }

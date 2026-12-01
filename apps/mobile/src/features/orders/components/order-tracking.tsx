@@ -37,7 +37,7 @@ import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps'
 import { colors, fonts, radius, shadows, spacing, typography } from '../../../theme/theme'
 import { useTheme } from '../../../theme/theme-context'
 import { apiFetch } from '../../../utils/api-client'
-import { formatTime } from '../../../utils/format-time'
+import { formatTime, isFutureIso } from '../../../utils/format-time'
 import { appAlert } from '../../common/components/app-alert'
 import { ScreenHeader } from '../../common/components/screen-header'
 import { StarRating } from '../../common/components/star-rating'
@@ -1045,6 +1045,11 @@ interface DeliveryInfo {
   pickupPosition: { latitude: number, longitude: number } | null
   confirmationCode: string | null
   failReason: string | null
+  /** The courier cannot find the buyer and waits (012); absent with an older API. */
+  buyerWait?: { callAttempts: number, alertedAt: string | null, waitEndsAt: string | null } | null
+  /** This order travels with an earlier one of the same shop (012). */
+  attachedTo?: { deliveryId: string, orderNumber: string } | null
+  attachedOrders?: Array<{ orderNumber: string }>
   /** Set when the delivery is part of a run. */
   run: {
     id: string
@@ -1286,9 +1291,38 @@ function DeliveryInfoCard({ orderId, isDelivered, onOpenCourierChat, onTipCourie
 
   const courier = info.courier
   const delivered = info.status === 'DELIVERED'
+  // The courier is at the door and cannot find the buyer: say so first (012).
+  const courierWaiting = inProgress && isFutureIso(info.buyerWait?.waitEndsAt ?? null)
+  const travelsWith = info.attachedTo?.orderNumber
+    ?? (info.attachedOrders && info.attachedOrders.length > 0 ? info.attachedOrders.map(order => order.orderNumber).join(', ') : null)
 
   return (
     <View style={[deliveryStyles.card, { backgroundColor: semantic.bgCard }]}>
+      {courierWaiting
+        ? (
+            <View style={[deliveryStyles.waitBox, { backgroundColor: colors.earth[50], borderColor: colors.earth[200] }]} accessibilityRole="alert">
+              <Text style={[deliveryStyles.waitTitle, { color: colors.earth[800] }]}>Votre livreur vous attend</Text>
+              <Text style={[deliveryStyles.waitText, { color: colors.earth[800] }]}>
+                {`${courier.name} est arrivé et ne vous trouve pas. Appelez-le vite : il attend jusqu'à ${formatTime(info.buyerWait?.waitEndsAt ?? '')}.`}
+              </Text>
+              {courier.phone
+                ? (
+                    <TouchableOpacity
+                      style={[deliveryStyles.waitButton, { backgroundColor: colors.green[400] }]}
+                      onPress={() => {
+                        Linking.openURL(`tel:${courier.phone}`)
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Appeler ${courier.name}`}
+                    >
+                      <Phone size={16} color={colors.neutral[0]} />
+                      <Text style={deliveryStyles.waitButtonText}>Appeler le livreur</Text>
+                    </TouchableOpacity>
+                  )
+                : null}
+            </View>
+          )
+        : null}
       {inProgress ? <DeliveryLiveMap info={info} /> : null}
       <Text style={[deliveryStyles.title, { color: semantic.textPrimary }]}>Votre livreur</Text>
       <View style={deliveryStyles.courierRow}>
@@ -1382,11 +1416,20 @@ function DeliveryInfoCard({ orderId, isDelivered, onOpenCourierChat, onTipCourie
             </View>
           )
         : null}
+      {travelsWith && !delivered
+        ? (
+            <Text style={[deliveryStyles.courierRatingText, { color: semantic.textSecondary }]}>
+              {`Livrée avec votre commande ${travelsWith}, en un seul passage.`}
+            </Text>
+          )
+        : null}
       {info.status === 'FAILED'
         ? (
             <View style={[deliveryStyles.failBox, { backgroundColor: colors.coral[50] }]}>
               <Text style={[deliveryStyles.failText, { color: colors.coral[800] }]}>
-                La livraison n'a pas pu aboutir. Le fournisseur organise une nouvelle tentative.
+                {info.failReason === 'CUSTOMER_UNREACHABLE'
+                  ? 'Le livreur ne vous a pas trouvé malgré son appel et son attente. Le colis retourne à la boutique : le support eBio vous contacte pour la suite.'
+                  : 'La livraison n\'a pas pu aboutir. Le fournisseur organise une nouvelle tentative.'}
               </Text>
             </View>
           )
@@ -1396,6 +1439,33 @@ function DeliveryInfoCard({ orderId, isDelivered, onOpenCourierChat, onTipCourie
 }
 
 const deliveryStyles = StyleSheet.create({
+  waitBox: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    padding: spacing[3],
+    marginBottom: spacing[3],
+  },
+  waitTitle: {
+    ...typography.h3,
+    marginBottom: spacing[1],
+  },
+  waitText: {
+    ...typography.bodyS,
+  },
+  waitButton: {
+    height: 44,
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing[2],
+    marginTop: spacing[3],
+  },
+  waitButtonText: {
+    ...typography.caption,
+    fontSize: 13,
+    color: colors.neutral[0],
+  },
   // Same footprint as the other section bands: the scroll content carries
   // the vertical gap, and the band itself runs edge to edge.
   card: {

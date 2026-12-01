@@ -58,6 +58,13 @@ export enum WalletTransactionType {
   EXPORT_PACK_COMPENSATION = 'EXPORT_PACK_COMPENSATION',
   /** eBio books (EXPORT): what a courier earned carrying a shop's terroir order to the eBio hub. */
   EXPORT_COLLECTION_COST = 'EXPORT_COLLECTION_COST',
+  /**
+   * Cash order brought back undelivered: the shop pays the courier back the
+   * goods they advanced at pickup (debit shop, credit courier).
+   */
+  COURIER_GOODS_REFUND = 'COURIER_GOODS_REFUND',
+  /** eBio books: a cash run closed buyer-unreachable, the courier's share paid by eBio. */
+  DELIVERY_UNREACHABLE_COST = 'DELIVERY_UNREACHABLE_COST',
 }
 
 /**

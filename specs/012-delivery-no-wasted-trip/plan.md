@@ -8,7 +8,7 @@
 Deux causes de trajets perdus, constatées le 26/11 (EB-20261125-002/-003) :
 
 1. **Client introuvable** : le livreur n'a qu'un bouton « échec ». On ajoute une procédure (appel tracé, alerte à l'acheteur, minuteur de 7 minutes réglable, clôture « client injoignable » payée). Le serveur refuse les échecs « adresse introuvable » / « client absent » avant la fin du minuteur, derrière un interrupteur activé une fois le nouveau build Livreur publié.
-2. **Deuxième commande vers la même adresse** : détectée au panier (même acheteur, même boutique, < 100 m, première pas encore récupérée), facturée 150 FCFA au lieu du tarif, et **rattachée à la livraison en cours** par un lien direct entre livraisons (`attached_to_id`). La livraison rattachée suit la principale (même livreur, même code) et se règle par le mécanisme existant : `deliveryFee = courierFee = 150`.
+2. **Deuxième commande vers la même adresse** : détectée au panier (même acheteur, même boutique, < 100 m, première pas encore récupérée), livrée sans frais (supplément réglable, 0 par défaut), et **rattachée à la livraison en cours** par un lien direct entre livraisons (`attached_to_id`). La livraison rattachée suit la principale (même livreur, même code) et se règle par le mécanisme existant : `deliveryFee = courierFee = supplément` (0 par défaut).
 
 Choix structurant (research §1) : les tournées `delivery_runs` (006) sont dormantes (aucun code de production ne les crée, un panier = une boutique) et l'app Livreur n'a pas d'écran de tournée ; un lien entre livraisons réutilise l'écran de course, le dispatch et le règlement par livraison.
 
@@ -33,7 +33,7 @@ Côté argent (spec Q1/Q2) : client injoignable en espèces payé par eBio, arti
 | Principe | Verdict | Comment il est tenu |
 |---|---|---|
 | **I. Design System** | ✅ | Composants existants ; minuteur en JetBrains Mono, bandeau de rattachement en jetons vert. |
-| **II. Brand Consistency** | ✅ | Textes en vouvoiement ; « Acheteur », « Fournisseur » dans le back-office ; montants « 150 FCFA ». Les apps grand public gardent « client » / « boutique » comme ailleurs. |
+| **II. Brand Consistency** | ✅ | Textes en vouvoiement ; « Acheteur », « Fournisseur » dans le back-office ; montants « 1 200 FCFA ». Les apps grand public gardent « client » / « boutique » comme ailleurs. |
 | **III. Monorepo** | ⚠️ | Mobile sans SDK généré (écart existant depuis 007) ; back-office par SDK régénéré. |
 | **IV. Accessibility** | ✅ | Minuteur annoncé en texte (« encore 4 min ») et pas seulement par une couleur ; boutons 44 px. |
 | **V. TypeScript Strict** | ✅ | Contrats Zod ; critères de rattachement et calcul du minuteur en fonctions pures testées. |
@@ -72,7 +72,7 @@ apps/api/src/
 │   ├── contracts/delivery.contract.ts
 │   └── entities/{delivery,delivery-event}.entity.ts
 ├── modules/orders/
-│   ├── checkout.service.ts          # preview/create : rattachement, prix 150, attachment
+│   ├── checkout.service.ts          # preview/create : rattachement, livraison au supplément (0 par défaut), attachment
 │   ├── contracts/checkout.contract.ts
 │   └── entities/order.entity.ts     # attachedToOrder
 ├── modules/settings/
@@ -116,7 +116,7 @@ Déploiement API : SQL de la migration appliqué avant le push, puis `migration:
 |---|---|
 | Livreur bloqué par la garde sans réseau pour appeler | La tentative est tracée au toucher du bouton, même si l'appel échoue (file hors-ligne) ; motifs `OTHER` / `CUSTOMER_REFUSED` toujours libres ; support joignable. |
 | Livraison rattachée oubliée lors d'une transition | Toute transition passe par une fonction unique `applyToGroup(delivery, fn)` ; tests de propagation sur chaque transition. |
-| Double paiement du livreur | Règlement idempotent sur `delivery_id` (existant) ; la rattachée a sa propre ligne de 150. |
+| Double paiement du livreur | Règlement idempotent sur `delivery_id` (existant) ; la rattachée a sa propre ligne, à 0 par défaut. |
 | Rattachement obtenu au panier, perdu avant paiement | `create` refait la détection ; prix figé à la création, détachement ensuite payé par eBio. |
 | Boutique en dette après remboursement des articles | Déjà encadré par `supplier_max_debt` (blocage des espèces au-delà). |
 

@@ -58,6 +58,7 @@ const AUDIENCE_TYPES: Record<NotificationAudience, NotificationType[]> = {
     NotificationType.EXPORT_DEPARTURE_OPEN,
     NotificationType.EXPORT_DEADLINE_REMINDER,
     NotificationType.EXPORT_WEIGHT_SUPPLEMENT,
+    NotificationType.COURIER_WAITING,
   ],
   supplier: [
     ...SHARED_TYPES,
@@ -78,6 +79,8 @@ const AUDIENCE_TYPES: Record<NotificationAudience, NotificationType[]> = {
     NotificationType.DELIVERY_FAILED,
     NotificationType.DELIVERY_WINDOW_CHANGED,
     NotificationType.EXPORT_PRODUCT_REVIEWED,
+    NotificationType.DELIVERY_ORDER_ATTACHED,
+    NotificationType.PARCEL_RETURN_PENDING,
   ],
   courier: [
     ...SHARED_TYPES,
@@ -91,6 +94,7 @@ const AUDIENCE_TYPES: Record<NotificationAudience, NotificationType[]> = {
     NotificationType.COURIER_EARNING,
     NotificationType.COURIER_PAYOUT,
     NotificationType.NEW_MESSAGE,
+    NotificationType.DELIVERY_ORDER_ATTACHED,
   ],
 }
 

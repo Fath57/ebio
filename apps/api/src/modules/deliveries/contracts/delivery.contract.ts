@@ -34,6 +34,7 @@ export const deliveryFailReasonEnum = z.enum([
   'ADDRESS_NOT_FOUND',
   'CUSTOMER_REFUSED',
   'OTHER',
+  'CUSTOMER_UNREACHABLE',
 ]).meta({
   title: 'DeliveryFailReason',
   description: 'Why a delivery could not be completed',
@@ -56,6 +57,13 @@ export const deliveryEventTypeEnum = z.enum([
   'OFFER_EXPIRED',
   'PICKUP_REMINDER',
   'WINDOW_CHANGED',
+  'CALL_ATTEMPTED',
+  'BUYER_ALERTED',
+  'UNREACHABLE_CLOSED',
+  'ATTACHED',
+  'DETACHED',
+  'GOODS_REFUND_CONFIRMED',
+  'GOODS_REFUND_DISPUTED',
 ]).meta({
   title: 'DeliveryEventType',
   description: 'Type of a delivery timeline event',
@@ -179,12 +187,29 @@ export const completeDeliverySchema = z.discriminatedUnion('proofType', [
 })
 
 export const failDeliverySchema = z.object({
-  reason: deliveryFailReasonEnum,
+  // CUSTOMER_UNREACHABLE is only written by close-unreachable, at the end of the wait.
+  reason: deliveryFailReasonEnum.exclude(['CUSTOMER_UNREACHABLE']),
   comment: z.string().max(500).optional(),
   occurredAt: z.string().datetime().optional(),
 }).meta({
   title: 'FailDelivery',
   description: 'Report a failed delivery attempt',
+})
+
+/** The shop disputes the parcel return of a cash run closed unreachable. */
+export const disputeParcelReturnSchema = z.object({
+  comment: z.string().trim().min(1).max(500),
+}).meta({
+  title: 'DisputeParcelReturn',
+  description: 'Why the shop disputes the returned parcel or the goods refund',
+})
+
+export const goodsRefundDecisionSchema = z.object({
+  decision: z.enum(['CONFIRM', 'CANCEL']),
+  note: z.string().trim().max(500).optional(),
+}).meta({
+  title: 'GoodsRefundDecision',
+  description: 'Back-office decision on the refund of the goods a courier advanced',
 })
 
 // ===== Responses =====
@@ -252,6 +277,10 @@ export const deliveryOfferSchema = z.object({
   /** When the shop expects the parcel to be ready; null for legacy runs. */
   pickupReadyAt: z.string().datetime().nullable(),
   offeredAt: z.string().datetime(),
+  /** Orders of the same buyer and shop travelling with this run (012). */
+  attachedOrdersCount: z.number().int().min(0),
+  /** courierFee plus every attached order's supplement. */
+  totalCourierFee: z.number(),
 }).meta({
   title: 'DeliveryOffer',
   description: 'A delivery available for couriers nearby',
@@ -321,6 +350,43 @@ export const courierRatingResponseSchema = z.object({
   description: 'The rating the buyer left on a delivery',
 })
 
+/** Buyer-unreachable procedure of a run (012). */
+export const buyerWaitSchema = z.object({
+  callAttempts: z.number().int().min(0),
+  alertedAt: z.string().datetime().nullable(),
+  waitEndsAt: z.string().datetime().nullable(),
+}).meta({
+  title: 'BuyerWait',
+  description: 'Calls, alert and wait of the courier who cannot find the buyer',
+})
+
+/** An order of the same buyer and shop travelling with this run (012). */
+export const attachedOrderSchema = z.object({
+  deliveryId: z.string().uuid(),
+  orderId: z.string().uuid(),
+  orderNumber: z.string(),
+  itemsCount: z.number().int(),
+  items: z.array(deliveryItemSchema),
+  /** The shop marked it ready: it leaves with the main order. */
+  ready: z.boolean(),
+  totalAmount: z.number(),
+  cashToCollect: z.number().nullable(),
+  cashToShop: z.number().nullable(),
+  courierFee: z.number(),
+}).meta({
+  title: 'AttachedOrder',
+  description: 'An order travelling with the main one of a run',
+})
+
+/** The goods a courier advanced on a cash run brought back (012). */
+export const goodsRefundSchema = z.object({
+  status: z.enum(['PENDING', 'CONFIRMED', 'DISPUTED', 'CANCELLED']),
+  amount: z.number(),
+}).meta({
+  title: 'GoodsRefund',
+  description: 'Refund owed by the shop to the courier for a returned cash parcel',
+})
+
 export const deliveryResponseSchema = z.object({
   id: z.string().uuid(),
   purpose: deliveryPurposeEnum,
@@ -379,6 +445,16 @@ export const deliveryResponseSchema = z.object({
   courierFee: z.number(),
   /** Tip the buyer left after delivery (integer FCFA), 0 when none. */
   tipAmount: z.number(),
+  /** courierFee plus every attached order's supplement. */
+  totalCourierFee: z.number(),
+  /** The run this delivery travels with (its main order); null on a main or lone run. */
+  attachedTo: z.object({ deliveryId: z.string().uuid(), orderNumber: z.string() }).nullable(),
+  /** Orders travelling with this run; empty on a lone run. */
+  attachedOrders: z.array(attachedOrderSchema),
+  /** Buyer-unreachable procedure; courier, buyer and admin only. */
+  buyerWait: buyerWaitSchema.nullable(),
+  /** Goods to pay back to the courier; supplier, courier and admin only. */
+  goodsRefund: goodsRefundSchema.nullable(),
   /** The buyer's rating of the courier, null until given. */
   buyerRating: courierRatingResponseSchema.nullable(),
   /** Early dispatch: shop readiness estimate, planned and actual search start. */

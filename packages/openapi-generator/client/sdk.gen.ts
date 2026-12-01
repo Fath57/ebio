@@ -50,6 +50,8 @@ import type {
   AdminCartsControllerSummaryResponses,
   AdminControllerBroadcastNotificationData,
   AdminControllerBroadcastNotificationResponses,
+  AdminControllerExportSuppliersData,
+  AdminControllerExportSuppliersResponses,
   AdminControllerGetCatalogueData,
   AdminControllerGetCatalogueProductData,
   AdminControllerGetCatalogueProductResponses,
@@ -94,6 +96,8 @@ import type {
   AdminControllerResolveReportResponses,
   AdminControllerSuspendSupplierData,
   AdminControllerSuspendSupplierResponses,
+  AdminControllerUpdateBuyerUnreachablePolicyData,
+  AdminControllerUpdateBuyerUnreachablePolicyResponses,
   AdminControllerUpdateCashOnDeliveryLimitData,
   AdminControllerUpdateCashOnDeliveryLimitResponses,
   AdminControllerUpdateCommissionsData,
@@ -106,6 +110,8 @@ import type {
   AdminControllerUpdateCourierPickupPolicyResponses,
   AdminControllerUpdateDeliveryCommissionData,
   AdminControllerUpdateDeliveryCommissionResponses,
+  AdminControllerUpdateOrderAttachmentPolicyData,
+  AdminControllerUpdateOrderAttachmentPolicyResponses,
   AdminControllerUpdateOrderDeliveryWindowData,
   AdminControllerUpdateOrderDeliveryWindowResponses,
   AdminControllerUpdateOrderStatusData,
@@ -140,6 +146,8 @@ import type {
   AdminCouriersControllerRebroadcastDeliveryResponses,
   AdminCouriersControllerRejectData,
   AdminCouriersControllerRejectResponses,
+  AdminCouriersControllerResolveGoodsRefundData,
+  AdminCouriersControllerResolveGoodsRefundResponses,
   AdminCouriersControllerSuspendData,
   AdminCouriersControllerSuspendResponses,
   AdminDeliveryPricingControllerGetData,
@@ -486,10 +494,16 @@ import type {
   CourierWalletControllerVerifyTopupResponses,
   DeliveriesControllerAcceptData,
   DeliveriesControllerAcceptResponses,
+  DeliveriesControllerBuyerUnreachableData,
+  DeliveriesControllerBuyerUnreachableResponses,
   DeliveriesControllerByIdData,
   DeliveriesControllerByIdResponses,
   DeliveriesControllerByOrderData,
   DeliveriesControllerByOrderResponses,
+  DeliveriesControllerCallAttemptData,
+  DeliveriesControllerCallAttemptResponses,
+  DeliveriesControllerCloseUnreachableData,
+  DeliveriesControllerCloseUnreachableResponses,
   DeliveriesControllerCompleteData,
   DeliveriesControllerCompleteResponses,
   DeliveriesControllerDeclineData,
@@ -500,6 +514,10 @@ import type {
   DeliveriesControllerMineResponses,
   DeliveriesControllerOffersData,
   DeliveriesControllerOffersResponses,
+  DeliveriesControllerParcelDisputeData,
+  DeliveriesControllerParcelDisputeResponses,
+  DeliveriesControllerParcelReturnedData,
+  DeliveriesControllerParcelReturnedResponses,
   DeliveriesControllerPickupData,
   DeliveriesControllerPickupResponses,
   DeliveriesControllerRateData,
@@ -4744,6 +4762,82 @@ export const deliveriesControllerFail = <ThrowOnError extends boolean = false>(
     },
   });
 
+export const deliveriesControllerCallAttempt = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<DeliveriesControllerCallAttemptData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    DeliveriesControllerCallAttemptResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/deliveries/{id}/call-attempt",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const deliveriesControllerBuyerUnreachable = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<DeliveriesControllerBuyerUnreachableData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    DeliveriesControllerBuyerUnreachableResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/deliveries/{id}/buyer-unreachable",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const deliveriesControllerCloseUnreachable = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<DeliveriesControllerCloseUnreachableData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    DeliveriesControllerCloseUnreachableResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/deliveries/{id}/close-unreachable", ...options });
+
+export const deliveriesControllerParcelReturned = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<DeliveriesControllerParcelReturnedData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    DeliveriesControllerParcelReturnedResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/deliveries/{id}/parcel-returned", ...options });
+
+export const deliveriesControllerParcelDispute = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<DeliveriesControllerParcelDisputeData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    DeliveriesControllerParcelDisputeResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/deliveries/{id}/parcel-dispute",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
 export const deliveriesControllerRebroadcast = <
   ThrowOnError extends boolean = false,
 >(
@@ -4985,6 +5079,24 @@ export const adminCouriersControllerAssignDelivery = <
     ThrowOnError
   >({
     url: "/api/admin/deliveries/{id}/assign",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const adminCouriersControllerResolveGoodsRefund = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<AdminCouriersControllerResolveGoodsRefundData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    AdminCouriersControllerResolveGoodsRefundResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/admin/deliveries/{id}/goods-refund",
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -7856,6 +7968,17 @@ export const adminControllerGetSuppliers = <
     ThrowOnError
   >({ url: "/api/admin/suppliers", ...options });
 
+export const adminControllerExportSuppliers = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<AdminControllerExportSuppliersData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    AdminControllerExportSuppliersResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/admin/suppliers/export", ...options });
+
 export const adminControllerGetSupplierById = <
   ThrowOnError extends boolean = false,
 >(
@@ -8061,6 +8184,48 @@ export const adminControllerUpdateCourierPickupPolicy = <
     ThrowOnError
   >({
     url: "/api/admin/settings/courier-pickup-policy",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const adminControllerUpdateBuyerUnreachablePolicy = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    AdminControllerUpdateBuyerUnreachablePolicyData,
+    ThrowOnError
+  >,
+) =>
+  (options.client ?? client).put<
+    AdminControllerUpdateBuyerUnreachablePolicyResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/admin/settings/buyer-unreachable",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const adminControllerUpdateOrderAttachmentPolicy = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    AdminControllerUpdateOrderAttachmentPolicyData,
+    ThrowOnError
+  >,
+) =>
+  (options.client ?? client).put<
+    AdminControllerUpdateOrderAttachmentPolicyResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/admin/settings/order-attachment",
     ...options,
     headers: {
       "Content-Type": "application/json",

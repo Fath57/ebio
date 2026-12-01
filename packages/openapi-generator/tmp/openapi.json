@@ -12044,9 +12044,7 @@
                       "ADDRESS_NOT_FOUND",
                       "CUSTOMER_REFUSED",
                       "OTHER"
-                    ],
-                    "title": "DeliveryFailReason",
-                    "description": "Why a delivery could not be completed"
+                    ]
                   },
                   "comment": {
                     "type": "string",
@@ -12064,6 +12062,187 @@
                 "additionalProperties": false,
                 "title": "FailDelivery",
                 "description": "Report a failed delivery attempt"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/deliveries/{id}/call-attempt": {
+      "post": {
+        "operationId": "DeliveriesController_callAttempt",
+        "tags": [
+          "Deliveries"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Common payload for delivery step transitions",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "occurredAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+                  }
+                },
+                "additionalProperties": false,
+                "title": "DeliveryTransition",
+                "description": "Common payload for delivery step transitions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/deliveries/{id}/buyer-unreachable": {
+      "post": {
+        "operationId": "DeliveriesController_buyerUnreachable",
+        "tags": [
+          "Deliveries"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Common payload for delivery step transitions",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "occurredAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+                  }
+                },
+                "additionalProperties": false,
+                "title": "DeliveryTransition",
+                "description": "Common payload for delivery step transitions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/deliveries/{id}/close-unreachable": {
+      "post": {
+        "operationId": "DeliveriesController_closeUnreachable",
+        "tags": [
+          "Deliveries"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/deliveries/{id}/parcel-returned": {
+      "post": {
+        "operationId": "DeliveriesController_parcelReturned",
+        "tags": [
+          "Deliveries"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/deliveries/{id}/parcel-dispute": {
+      "post": {
+        "operationId": "DeliveriesController_parcelDispute",
+        "tags": [
+          "Deliveries"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Why the shop disputes the returned parcel or the goods refund",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "comment"
+                ],
+                "additionalProperties": false,
+                "title": "DisputeParcelReturn",
+                "description": "Why the shop disputes the returned parcel or the goods refund"
               }
             }
           }
@@ -12819,6 +12998,59 @@
                 "additionalProperties": false,
                 "title": "AssignDelivery",
                 "description": "Back-office assignment of a delivery to a chosen courier"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/admin/deliveries/{id}/goods-refund": {
+      "post": {
+        "operationId": "AdminCouriersController_resolveGoodsRefund",
+        "tags": [
+          "AdminCouriers"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Back-office decision on the refund of the goods a courier advanced",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "CONFIRM",
+                      "CANCEL"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false,
+                "title": "GoodsRefundDecision",
+                "description": "Back-office decision on the refund of the goods a courier advanced"
               }
             }
           }
@@ -23049,6 +23281,20 @@
         }
       }
     },
+    "/api/admin/suppliers/export": {
+      "get": {
+        "operationId": "AdminController_exportSuppliers",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/admin/suppliers/{id}": {
       "get": {
         "operationId": "AdminController_getSupplierById",
@@ -23789,6 +24035,98 @@
                 "additionalProperties": false,
                 "title": "CourierPickupPolicy",
                 "description": "Time a courier has to pick a run up before it is offered again, and when they are reminded"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/admin/settings/buyer-unreachable": {
+      "put": {
+        "operationId": "AdminController_updateBuyerUnreachablePolicy",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "description": "Wait of the courier who cannot find the buyer, and whether customer-related failures need it first",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "waitMinutes": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 15
+                  },
+                  "gateEnforced": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "waitMinutes",
+                  "gateEnforced"
+                ],
+                "additionalProperties": false,
+                "title": "BuyerUnreachablePolicy",
+                "description": "Wait of the courier who cannot find the buyer, and whether customer-related failures need it first"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/admin/settings/order-attachment": {
+      "put": {
+        "operationId": "AdminController_updateOrderAttachmentPolicy",
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "description": "When a new order travels with an earlier one, and what its delivery costs",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "radiusMeters": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 500
+                  },
+                  "supplement": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "maxOrders": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 10
+                  }
+                },
+                "required": [
+                  "radiusMeters",
+                  "supplement",
+                  "maxOrders"
+                ],
+                "additionalProperties": false,
+                "title": "OrderAttachmentPolicy",
+                "description": "When a new order travels with an earlier one, and what its delivery costs"
               }
             }
           }
@@ -25960,6 +26298,28 @@
         "title": "AssignDelivery",
         "description": "Back-office assignment of a delivery to a chosen courier"
       },
+      "GoodsRefundDecision": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "CONFIRM",
+              "CANCEL"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "additionalProperties": false,
+        "title": "GoodsRefundDecision",
+        "description": "Back-office decision on the refund of the goods a courier advanced"
+      },
       "RegisterCourier": {
         "type": "object",
         "properties": {
@@ -26210,7 +26570,13 @@
         "type": "object",
         "properties": {
           "reason": {
-            "$ref": "#/components/schemas/DeliveryFailReason"
+            "type": "string",
+            "enum": [
+              "CUSTOMER_ABSENT",
+              "ADDRESS_NOT_FOUND",
+              "CUSTOMER_REFUSED",
+              "OTHER"
+            ]
           },
           "comment": {
             "type": "string",
@@ -26228,6 +26594,22 @@
         "additionalProperties": false,
         "title": "FailDelivery",
         "description": "Report a failed delivery attempt"
+      },
+      "DisputeParcelReturn": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "additionalProperties": false,
+        "title": "DisputeParcelReturn",
+        "description": "Why the shop disputes the returned parcel or the goods refund"
       },
       "RateCourier": {
         "type": "object",
@@ -28175,6 +28557,54 @@
         "additionalProperties": false,
         "title": "CourierPickupPolicy",
         "description": "Time a courier has to pick a run up before it is offered again, and when they are reminded"
+      },
+      "BuyerUnreachablePolicy": {
+        "type": "object",
+        "properties": {
+          "waitMinutes": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 15
+          },
+          "gateEnforced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "waitMinutes",
+          "gateEnforced"
+        ],
+        "additionalProperties": false,
+        "title": "BuyerUnreachablePolicy",
+        "description": "Wait of the courier who cannot find the buyer, and whether customer-related failures need it first"
+      },
+      "OrderAttachmentPolicy": {
+        "type": "object",
+        "properties": {
+          "radiusMeters": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 500
+          },
+          "supplement": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "maxOrders": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "radiusMeters",
+          "supplement",
+          "maxOrders"
+        ],
+        "additionalProperties": false,
+        "title": "OrderAttachmentPolicy",
+        "description": "When a new order travels with an earlier one, and what its delivery costs"
       },
       "BroadcastNotification": {
         "type": "object",
@@ -32797,17 +33227,6 @@
         ],
         "title": "VehicleType",
         "description": "Vehicle used by the courier"
-      },
-      "DeliveryFailReason": {
-        "type": "string",
-        "enum": [
-          "CUSTOMER_ABSENT",
-          "ADDRESS_NOT_FOUND",
-          "CUSTOMER_REFUSED",
-          "OTHER"
-        ],
-        "title": "DeliveryFailReason",
-        "description": "Why a delivery could not be completed"
       },
       "AdminFamilyWalletsQuery": {
         "type": "object",

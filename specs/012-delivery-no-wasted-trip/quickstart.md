@@ -6,12 +6,12 @@ Vérification locale (API :3010, base de dev). Comptes : un acheteur, une boutiq
 
 1. Acheteur : commander chez la boutique, livraison, payer en ligne (`EB-…-001`).
 2. Avant tout pickup, refaire un panier dans la même boutique, même adresse.
-   - `POST /api/checkout/preview` → `deliveryReason = 'ATTACHED'`, `attachment.supplement = 150`, `deliveryFee = 150`.
-   - Dans l'app Client, le panier affiche « … voyagera avec, livraison à 150 FCFA au lieu de 600 ».
+   - `POST /api/checkout/preview` → `attachment.supplement = 0`, `deliveryFee = 0` (défaut).
+   - Dans l'app Client, le panier affiche « … voyagera avec, livraison offerte ».
 3. Payer. Boutique : accepter et passer les deux commandes à « prête ».
-4. Livreur : une seule offre, `attachedOrdersCount = 1`, gain total = part + 150. Accepter, récupérer : les deux livraisons passent `PICKED_UP`, un seul code envoyé à l'acheteur.
+4. Livreur : une seule offre, `attachedOrdersCount = 1`, gain total = part de la course (+ supplément s’il est réglé). Accepter, récupérer : les deux livraisons passent `PICKED_UP`, un seul code envoyé à l'acheteur.
 5. Livrer avec le code : les deux commandes `DELIVERED`.
-6. Vérifier en base : `DELIVERY_EARNING` de la part de course + 150 ; ventes boutique sans les frais de livraison (`SALE_CREDIT`).
+6. Vérifier en base : `DELIVERY_EARNING` de la part de course (aucun pour la commande rattachée à 0) ; ventes boutique sans les frais de livraison (`SALE_CREDIT`).
 
 Variante : à l'étape 3, ne passer que la première à « prête » puis la récupérer → la seconde est détachée (`DETACHED`), re-diffusée, l'acheteur ne paie rien de plus, `PLATFORM_MARKETING` débité de la différence.
 

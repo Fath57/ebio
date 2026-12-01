@@ -33,6 +33,8 @@ export const walletTransactionSchema = z.object({
     'EXPORT_LOSS',
     'EXPORT_PACK_COMPENSATION',
     'EXPORT_COLLECTION_COST',
+    'COURIER_GOODS_REFUND',
+    'DELIVERY_UNREACHABLE_COST',
   ]),
   amount: z.number(),
   balanceAfter: z.number(),

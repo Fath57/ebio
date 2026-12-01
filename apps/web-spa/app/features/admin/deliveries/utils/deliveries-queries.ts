@@ -5,6 +5,7 @@ import {
   adminCouriersControllerListDeliveries,
   adminCouriersControllerListFarProofs,
   adminCouriersControllerRebroadcastDelivery,
+  adminCouriersControllerResolveGoodsRefund,
 } from '@boilerstone/openapi-generator/client/sdk.gen'
 
 export type DeliveryStatus = 'AWAITING_COURIER' | 'ACCEPTED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED' | 'FAILED' | 'CANCELLED'
@@ -63,6 +64,14 @@ export interface AdminDelivery {
   tipAmount: number
   /** Buyer rating of the courier, null until rated (or not exposed). */
   buyerRating: BuyerRating | null
+  /** courierFee plus the attached orders' supplements (012). */
+  totalCourierFee?: number
+  /** The run this delivery travels with (its main order), null on a main or lone run. */
+  attachedTo?: { deliveryId: string, orderNumber: string } | null
+  attachedOrders?: Array<{ deliveryId: string, orderId: string, orderNumber: string, courierFee: number }>
+  failReason?: string | null
+  /** Goods the shop owes back to the courier for a returned cash parcel (012). */
+  goodsRefund?: { status: 'PENDING' | 'CONFIRMED' | 'DISPUTED' | 'CANCELLED', amount: number } | null
   acceptedAt: string | null
   pickedUpAt: string | null
   deliveredAt: string | null
@@ -297,5 +306,17 @@ export function getActiveOffer(events: DeliveryEvent[]): { round: number, courie
   return {
     round: typeof payload.round === 'number' ? payload.round : 1,
     courierId: typeof payload.courierId === 'string' ? payload.courierId : null,
+  }
+}
+
+/** Back office decision on the goods a courier advanced on a returned cash parcel (012). */
+export async function resolveGoodsRefund(deliveryId: string, decision: 'CONFIRM' | 'CANCEL', note?: string): Promise<void> {
+  const response = await adminCouriersControllerResolveGoodsRefund({
+    path: { id: deliveryId },
+    body: { decision, note },
+  })
+  if (response.error) {
+    const message = (response.error as { message?: string }).message
+    throw new Error(message ?? 'Failed to resolve goods refund')
   }
 }

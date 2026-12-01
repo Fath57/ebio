@@ -1345,6 +1345,21 @@ export function CheckoutFlow({
               {previewAmount(preview, 'total', orderTotal)}
             </Text>
           </View>
+          {/* Same shop, same place, the previous order not gone yet: one trip,
+              a reduced delivery fee, said before paying (012). */}
+          {preview?.attachment && (
+            <View
+              style={[styles.closedNotice, { backgroundColor: colors.green[50], borderColor: colors.green[200] }]}
+              accessibilityRole="text"
+            >
+              <Truck size={16} color={colors.green[600]} strokeWidth={2.2} />
+              <Text style={[styles.closedNoticeText, { color: colors.green[800] }]}>
+                {preview.attachment.supplement > 0
+                  ? `Votre commande ${preview.attachment.orderNumber} n'est pas encore partie : celle-ci voyagera avec. Livraison ${formatXof(preview.attachment.supplement)} au lieu de ${formatXof(preview.attachment.normalFee)}.`
+                  : `Votre commande ${preview.attachment.orderNumber} n'est pas encore partie : celle-ci voyagera avec. Livraison offerte.`}
+              </Text>
+            </View>
+          )}
           {/* Lu avant d'appuyer, pas découvert après : la boutique est fermée,
               la commande passera quand même, et on le dit. */}
           {preview?.closedShop && (

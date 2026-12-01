@@ -45,6 +45,22 @@ export enum DeliveryFailReason {
   ADDRESS_NOT_FOUND = 'ADDRESS_NOT_FOUND',
   CUSTOMER_REFUSED = 'CUSTOMER_REFUSED',
   OTHER = 'OTHER',
+  /**
+   * Closed at the end of the buyer-unreachable procedure (call, alert,
+   * wait). Only `closeUnreachable` writes it; the courier is paid.
+   */
+  CUSTOMER_UNREACHABLE = 'CUSTOMER_UNREACHABLE',
+}
+
+/**
+ * Refund of the goods a courier advanced to the shop on a cash order that
+ * came back undelivered. PENDING until the shop confirms it got the parcel.
+ */
+export enum GoodsRefundStatus {
+  PENDING = 'PENDING',
+  CONFIRMED = 'CONFIRMED',
+  DISPUTED = 'DISPUTED',
+  CANCELLED = 'CANCELLED',
 }
 
 /**
@@ -107,6 +123,15 @@ export class Delivery {
 
   @Property({ fieldName: 'dropoff_longitude', type: 'double', nullable: true })
   dropoffLongitude?: number | null
+
+  /**
+   * The delivery this one travels with: an earlier order of the same buyer
+   * and shop to the same place, not yet picked up. An attached delivery is
+   * never offered on its own; it follows its main one (courier, steps, code).
+   */
+  @Index()
+  @ManyToOne(() => Delivery, { fieldName: 'attached_to_id', nullable: true })
+  attachedTo?: Rel<Delivery> | null
 
   /** Null until a courier wins the atomic claim (WHERE courier_id IS NULL). */
   @ManyToOne(() => CourierProfile, { fieldName: 'courier_id', nullable: true })
@@ -176,6 +201,21 @@ export class Delivery {
 
   @Property({ fieldName: 'fail_comment', nullable: true })
   failComment?: string
+
+  /** Buyer-unreachable procedure: when the buyer was alerted (wait started). */
+  @Property({ fieldName: 'buyer_alerted_at', type: 'Date', nullable: true })
+  buyerAlertedAt?: Date | null
+
+  /** End of the wait: before it, customer-related failures are refused. */
+  @Property({ fieldName: 'wait_ends_at', type: 'Date', nullable: true })
+  waitEndsAt?: Date | null
+
+  /** Cash order closed unreachable: the goods the shop owes back to the courier. */
+  @Enum({ items: () => GoodsRefundStatus, fieldName: 'goods_refund_status', columnType: 'varchar(20)', nullable: true })
+  goodsRefundStatus?: GoodsRefundStatus | null
+
+  @Property({ fieldName: 'goods_refund_amount', type: 'decimal', columnType: 'numeric(12,2)', nullable: true })
+  goodsRefundAmount?: string | null
 
   @Property({ fieldName: 'offered_at' })
   offeredAt: Date = new Date()

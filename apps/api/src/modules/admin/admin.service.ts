@@ -1,7 +1,7 @@
 import type { Buffer } from 'node:buffer'
 import type { StatusCounts } from '../../common/status-counts'
 import type { TemplateName } from '../email/email-template.service'
-import type { CourierPickupPolicy } from '../settings/platform-settings.service'
+import type { BuyerUnreachablePolicy, CourierPickupPolicy, OrderAttachmentPolicy } from '../settings/platform-settings.service'
 import type {
   BroadcastNotification,
   CommissionOrderList,
@@ -570,7 +570,27 @@ export class AdminService {
     const supplierMaxDebt = await this.platformSettings.getSupplierMaxDebt()
     const courierOfferTimeoutSeconds = await this.platformSettings.getCourierOfferTimeoutSeconds()
     const courierPickupPolicy = await this.platformSettings.getCourierPickupPolicy()
-    return { commissions, deliveryCommissionRate, cashOnDeliveryMaxAmount, courierMaxDebt, supplierMaxDebt, courierOfferTimeoutSeconds, courierPickupPolicy }
+    const buyerUnreachablePolicy = await this.platformSettings.getBuyerUnreachablePolicy()
+    const orderAttachmentPolicy = await this.platformSettings.getOrderAttachmentPolicy()
+    return {
+      commissions,
+      deliveryCommissionRate,
+      cashOnDeliveryMaxAmount,
+      courierMaxDebt,
+      supplierMaxDebt,
+      courierOfferTimeoutSeconds,
+      courierPickupPolicy,
+      buyerUnreachablePolicy,
+      orderAttachmentPolicy,
+    }
+  }
+
+  async updateBuyerUnreachablePolicy(policy: BuyerUnreachablePolicy): Promise<void> {
+    await this.platformSettings.setBuyerUnreachablePolicy(policy)
+  }
+
+  async updateOrderAttachmentPolicy(policy: OrderAttachmentPolicy): Promise<void> {
+    await this.platformSettings.setOrderAttachmentPolicy(policy)
   }
 
   async updateCourierOfferTimeout(seconds: number): Promise<void> {

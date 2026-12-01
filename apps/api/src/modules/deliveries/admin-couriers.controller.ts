@@ -13,7 +13,7 @@ import { ValidationStatus } from '../suppliers/supplier.entity'
 import { WalletService } from '../wallet/wallet.service'
 import { AdminCouriersService } from './admin-couriers.service'
 import { AdminDeliveriesService } from './admin-deliveries.service'
-import { assignDeliverySchema, rejectCourierSchema } from './contracts/delivery.contract'
+import { assignDeliverySchema, goodsRefundDecisionSchema, rejectCourierSchema } from './contracts/delivery.contract'
 import { CourierFeedbackService } from './courier-feedback.service'
 import { DeliveriesMapper } from './deliveries.mapper'
 import { DeliveriesService } from './deliveries.service'
@@ -170,8 +170,9 @@ export class AdminCouriersController {
     const delivery = await this.adminDeliveriesService.getById(id)
     const events = await this.deliveriesService.getEvents(delivery.id)
     const rating = await this.feedbackService.findRating(delivery.id)
+    const group = await this.deliveriesService.getGroupView(delivery)
     return {
-      ...DeliveriesMapper.toResponse(delivery, 'admin', events, rating),
+      ...DeliveriesMapper.toResponse(delivery, 'admin', events, rating, null, group),
       courierId: delivery.courier?.id ?? null,
       reassignmentCount: delivery.reassignmentCount,
       offeredAt: delivery.offeredAt.toISOString(),
@@ -220,6 +221,20 @@ export class AdminCouriersController {
     const delivery = await this.adminDeliveriesService.assign(id, body.courierId, session.user.id, body.note)
     const events = await this.deliveriesService.getEvents(delivery.id)
     return DeliveriesMapper.toResponse(delivery, 'admin', events)
+  }
+
+  /** A returned cash parcel: confirm the refund of the goods to the courier, or cancel it (012). */
+  @CanManage('Delivery')
+  @Post('deliveries/:id/goods-refund')
+  async resolveGoodsRefund(
+    @Session() session: LoggedInBetterAuthSession,
+    @Param('id') id: string,
+    @TypedBody(goodsRefundDecisionSchema) body: z.infer<typeof goodsRefundDecisionSchema>,
+  ) {
+    const delivery = await this.deliveriesService.resolveGoodsRefund(id, session.user.id, body.decision, body.note)
+    const events = await this.deliveriesService.getEvents(delivery.id)
+    const group = await this.deliveriesService.getGroupView(delivery)
+    return DeliveriesMapper.toResponse(delivery, 'admin', events, null, null, group)
   }
 
   @CanManage('Delivery')

@@ -41,10 +41,12 @@ Les offres (`DeliveryOffer`) gagnent `attachedOrdersCount` et `totalCourierFee`.
 ### `POST /api/checkout/preview` et `POST /api/checkout` (existants)
 `CheckoutPreviewResponse` gagne :
 ```ts
-deliveryReason: 'PICKUP' | 'FREE_THRESHOLD' | 'FLAT' | ... | 'ATTACHED'
+// deliveryReason keeps the fare's own reason: published apps read an unknown
+// reason as « position à choisir » and block the order.
 attachment: {
+  orderId: string
   orderNumber: string      // the order it travels with
-  supplement: number       // fee actually charged (150)
+  supplement: number       // fee actually charged (0 by default)
   normalFee: number        // what it would have cost alone
 } | null
 ```

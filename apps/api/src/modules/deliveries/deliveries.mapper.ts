@@ -8,6 +8,8 @@ import type { Delivery, ExportHubSnapshot } from './entities/delivery.entity'
 import { wrap } from '@mikro-orm/core'
 import { thumbnailUrlFor } from '../../common/media-urls'
 import { firstName } from '../gift/gift-texts'
+import { OrderStatus } from '../orders/entities/order.entity'
+import { DeliveryEventType } from './entities/delivery-event.entity'
 import { DeliveryPurpose, DeliveryStatus } from './entities/delivery.entity'
 
 /** Who is looking at the delivery, shapes contacts and the confirmation code. */
@@ -47,7 +49,22 @@ export interface OfferRow {
   is_targeted: boolean | null
   offer_expires_at: Date | string | null
   pickup_ready_at: Date | string | null
+  /** Orders travelling with this run and what they add to the earning (012). */
+  attached_count?: string | number | null
+  attached_courier_fee?: string | number | null
 }
+
+/**
+ * The deliveries travelling together (012): the main one this delivery
+ * follows, or the ones following it. Both need `order` (and its items for
+ * the attached ones) populated.
+ */
+export interface DeliveryGroupView {
+  main: Delivery | null
+  attached: Delivery[]
+}
+
+const LONE_DELIVERY: DeliveryGroupView = { main: null, attached: [] }
 
 /** One pickup of a run, as the courier sees it. */
 export interface RunStopRow {
@@ -276,6 +293,8 @@ export class DeliveriesMapper {
       expiresAt: row.offer_expires_at ? new Date(row.offer_expires_at).toISOString() : null,
       pickupReadyAt: row.pickup_ready_at ? new Date(row.pickup_ready_at).toISOString() : null,
       offeredAt: new Date(row.offered_at).toISOString(),
+      attachedOrdersCount: Number(row.attached_count ?? 0),
+      totalCourierFee: Number(row.courier_fee ?? 0) + Number(row.attached_courier_fee ?? 0),
     }
   }
 
@@ -290,6 +309,7 @@ export class DeliveriesMapper {
     events: DeliveryEvent[],
     buyerRating: CourierRating | null = null,
     run: DeliveryResponse['run'] = null,
+    group: DeliveryGroupView = LONE_DELIVERY,
   ): DeliveryResponse {
     const order = delivery.order
     const isCollection = delivery.purpose === DeliveryPurpose.EXPORT_COLLECTION
@@ -366,6 +386,13 @@ export class DeliveriesMapper {
       deliveryFee: delivery.deliveryFee ?? 0,
       courierFee: delivery.courierFee ?? 0,
       tipAmount: delivery.tipAmount ?? 0,
+      totalCourierFee: (delivery.courierFee ?? 0) + group.attached.reduce((sum, attached) => sum + (attached.courierFee ?? 0), 0),
+      attachedTo: group.main ? { deliveryId: group.main.id, orderNumber: group.main.order.orderNumber } : null,
+      attachedOrders: group.attached.map(attachedOrderOf),
+      buyerWait: audience === 'supplier' ? null : buyerWaitOf(delivery, events),
+      goodsRefund: audience !== 'buyer' && audience !== 'recipient' && delivery.goodsRefundStatus
+        ? { status: delivery.goodsRefundStatus, amount: Number(delivery.goodsRefundAmount ?? 0) }
+        : null,
       buyerRating: buyerRating
         ? { rating: buyerRating.rating, comment: buyerRating.comment ?? null, createdAt: buyerRating.createdAt.toISOString() }
         : null,
@@ -402,6 +429,9 @@ function withoutAmounts(response: DeliveryResponse): DeliveryResponse {
     deliveryFee: 0,
     courierFee: 0,
     tipAmount: 0,
+    totalCourierFee: 0,
+    attachedOrders: response.attachedOrders.map(order => ({ ...order, totalAmount: 0, cashToCollect: null, cashToShop: null, courierFee: 0 })),
+    goodsRefund: null,
     events: response.events.map(event => ({ ...event, payload: null })),
   }
 }
@@ -426,4 +456,33 @@ function deliveryItems(delivery: Delivery): DeliveryResponse['items'] {
         photo: thumbnailUrlFor(photo) ?? photo,
       }
     })
+}
+
+/** The buyer-unreachable procedure as the apps show it; null until a first call. */
+function buyerWaitOf(delivery: Delivery, events: DeliveryEvent[]): DeliveryResponse['buyerWait'] {
+  const callAttempts = events.filter(event => event.type === DeliveryEventType.CALL_ATTEMPTED).length
+  if (callAttempts === 0 && !delivery.buyerAlertedAt) {
+    return null
+  }
+  return {
+    callAttempts,
+    alertedAt: delivery.buyerAlertedAt?.toISOString() ?? null,
+    waitEndsAt: delivery.waitEndsAt?.toISOString() ?? null,
+  }
+}
+
+/** An order travelling with the main one; its order and items must be populated. */
+function attachedOrderOf(attached: Delivery): DeliveryResponse['attachedOrders'][number] {
+  const order = attached.order
+  return {
+    deliveryId: attached.id,
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    itemsCount: order.items.isInitialized() ? order.items.count() : 0,
+    items: deliveryItems(attached),
+    ready: order.status === OrderStatus.READY || order.status === OrderStatus.IN_DELIVERY || order.status === OrderStatus.DELIVERED,
+    totalAmount: order.totalAmount,
+    ...cashAmounts(order.paymentMethod, order.totalAmount, order.deliveryFee ?? 0),
+    courierFee: attached.courierFee ?? 0,
+  }
 }

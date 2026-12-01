@@ -4,7 +4,37 @@ export type VehicleType = 'MOTO' | 'BICYCLE' | 'CAR' | 'ON_FOOT'
 
 export type DeliveryStatus = 'AWAITING_COURIER' | 'ACCEPTED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED' | 'FAILED' | 'CANCELLED'
 
-export type DeliveryFailReason = 'CUSTOMER_ABSENT' | 'ADDRESS_NOT_FOUND' | 'CUSTOMER_REFUSED' | 'OTHER'
+export type DeliveryFailReason = 'CUSTOMER_ABSENT' | 'ADDRESS_NOT_FOUND' | 'CUSTOMER_REFUSED' | 'OTHER' | 'CUSTOMER_UNREACHABLE'
+
+/** Failures that blame the buyer: only after « Client introuvable » and the wait. */
+export const BUYER_RELATED_FAIL_REASONS: DeliveryFailReason[] = ['CUSTOMER_ABSENT', 'ADDRESS_NOT_FOUND']
+
+/** Calls, alert and wait of the courier who cannot find the buyer; absent with an older API. */
+export interface BuyerWait {
+  callAttempts: number
+  alertedAt: string | null
+  waitEndsAt: string | null
+}
+
+/** An order of the same buyer and shop travelling with the main one. */
+export interface AttachedOrder {
+  deliveryId: string
+  orderId: string
+  orderNumber: string
+  itemsCount: number
+  items: DeliveryItem[]
+  ready: boolean
+  totalAmount: number
+  cashToCollect: number | null
+  cashToShop: number | null
+  courierFee: number
+}
+
+/** Goods the shop owes back to the courier for a returned cash parcel. */
+export interface GoodsRefund {
+  status: 'PENDING' | 'CONFIRMED' | 'DISPUTED' | 'CANCELLED'
+  amount: number
+}
 
 /** Why the platform withholds runs from the courier, null when dispatch is open. */
 export interface CourierDispatchBlock {
@@ -71,6 +101,10 @@ export interface DeliveryOffer {
   deliveryFee: number
   /** The courier's net earning once eBio's commission is taken. */
   courierFee: number
+  /** Orders of the same buyer and shop travelling with this run; absent with an older API. */
+  attachedOrdersCount?: number
+  /** courierFee plus the attached orders' supplements. */
+  totalCourierFee?: number
   paymentMethod: string
   /** Cash orders: what to collect from the buyer at the door, null otherwise. */
   cashToCollect: number | null
@@ -163,6 +197,14 @@ export interface Delivery {
   buyerRating?: BuyerRating | null
   /** Tip received from the buyer, in FCFA (0 when none). */
   tipAmount?: number
+  /** courierFee plus the attached orders' supplements; absent with an older API. */
+  totalCourierFee?: number
+  /** The main run this one travels with; null on a main or lone run. */
+  attachedTo?: { deliveryId: string, orderNumber: string } | null
+  /** Orders travelling with this run. */
+  attachedOrders?: AttachedOrder[]
+  buyerWait?: BuyerWait | null
+  goodsRefund?: GoodsRefund | null
   createdAt: string
 }
 
@@ -188,6 +230,7 @@ export const FAIL_REASON_LABELS: Record<DeliveryFailReason, string> = {
   ADDRESS_NOT_FOUND: 'Adresse introuvable',
   CUSTOMER_REFUSED: 'Refus du client',
   OTHER: 'Autre motif',
+  CUSTOMER_UNREACHABLE: 'Client injoignable',
 }
 
 /** The fail reasons as they read on a collection: there is no buyer, only the eBio hub. */
@@ -196,6 +239,7 @@ export const COLLECTION_FAIL_LABELS: Record<DeliveryFailReason, string> = {
   ADDRESS_NOT_FOUND: 'Point eBio introuvable',
   CUSTOMER_REFUSED: 'Colis refusé au point eBio',
   OTHER: 'Autre motif',
+  CUSTOMER_UNREACHABLE: 'Point eBio injoignable',
 }
 
 /**

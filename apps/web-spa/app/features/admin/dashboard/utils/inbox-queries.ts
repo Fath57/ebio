@@ -10,6 +10,7 @@ export type InboxQueueKey
     | 'courierApplications'
     | 'withdrawals'
     | 'disputes'
+    | 'deliveryIncidents'
 
 export interface InboxQueue {
   key: InboxQueueKey

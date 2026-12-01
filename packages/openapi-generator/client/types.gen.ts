@@ -567,6 +567,16 @@ export type AssignDelivery = {
 };
 
 /**
+ * GoodsRefundDecision
+ *
+ * Back-office decision on the refund of the goods a courier advanced
+ */
+export type GoodsRefundDecision = {
+  decision: "CONFIRM" | "CANCEL";
+  note?: string;
+};
+
+/**
  * RegisterCourier
  *
  * Courier application data
@@ -657,9 +667,22 @@ export type CompleteDelivery =
  * Report a failed delivery attempt
  */
 export type FailDelivery = {
-  reason: DeliveryFailReason;
+  reason:
+    | "CUSTOMER_ABSENT"
+    | "ADDRESS_NOT_FOUND"
+    | "CUSTOMER_REFUSED"
+    | "OTHER";
   comment?: string;
   occurredAt?: Date;
+};
+
+/**
+ * DisputeParcelReturn
+ *
+ * Why the shop disputes the returned parcel or the goods refund
+ */
+export type DisputeParcelReturn = {
+  comment: string;
 };
 
 /**
@@ -1339,6 +1362,27 @@ export type CourierOfferTimeout = {
 export type CourierPickupPolicy = {
   timeoutMinutes: number;
   warningMinutes: number;
+};
+
+/**
+ * BuyerUnreachablePolicy
+ *
+ * Wait of the courier who cannot find the buyer, and whether customer-related failures need it first
+ */
+export type BuyerUnreachablePolicy = {
+  waitMinutes: number;
+  gateEnforced: boolean;
+};
+
+/**
+ * OrderAttachmentPolicy
+ *
+ * When a new order travels with an earlier one, and what its delivery costs
+ */
+export type OrderAttachmentPolicy = {
+  radiusMeters: number;
+  supplement: number;
+  maxOrders: number;
 };
 
 /**
@@ -3052,26 +3096,6 @@ export const VehicleType = {
  * Vehicle used by the courier
  */
 export type VehicleType = (typeof VehicleType)[keyof typeof VehicleType];
-
-/**
- * DeliveryFailReason
- *
- * Why a delivery could not be completed
- */
-export const DeliveryFailReason = {
-  CUSTOMER_ABSENT: "CUSTOMER_ABSENT",
-  ADDRESS_NOT_FOUND: "ADDRESS_NOT_FOUND",
-  CUSTOMER_REFUSED: "CUSTOMER_REFUSED",
-  OTHER: "OTHER",
-} as const;
-
-/**
- * DeliveryFailReason
- *
- * Why a delivery could not be completed
- */
-export type DeliveryFailReason =
-  (typeof DeliveryFailReason)[keyof typeof DeliveryFailReason];
 
 /**
  * AdminFamilyWalletsQuery
@@ -9478,11 +9502,6 @@ export type DeliveriesControllerFailData = {
    * Report a failed delivery attempt
    */
   body: {
-    /**
-     * DeliveryFailReason
-     *
-     * Why a delivery could not be completed
-     */
     reason:
       | "CUSTOMER_ABSENT"
       | "ADDRESS_NOT_FOUND"
@@ -9499,6 +9518,92 @@ export type DeliveriesControllerFailData = {
 };
 
 export type DeliveriesControllerFailResponses = {
+  201: unknown;
+};
+
+export type DeliveriesControllerCallAttemptData = {
+  /**
+   * DeliveryTransition
+   *
+   * Common payload for delivery step transitions
+   */
+  body: {
+    occurredAt?: Date;
+  };
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/api/deliveries/{id}/call-attempt";
+};
+
+export type DeliveriesControllerCallAttemptResponses = {
+  201: unknown;
+};
+
+export type DeliveriesControllerBuyerUnreachableData = {
+  /**
+   * DeliveryTransition
+   *
+   * Common payload for delivery step transitions
+   */
+  body: {
+    occurredAt?: Date;
+  };
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/api/deliveries/{id}/buyer-unreachable";
+};
+
+export type DeliveriesControllerBuyerUnreachableResponses = {
+  201: unknown;
+};
+
+export type DeliveriesControllerCloseUnreachableData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/api/deliveries/{id}/close-unreachable";
+};
+
+export type DeliveriesControllerCloseUnreachableResponses = {
+  201: unknown;
+};
+
+export type DeliveriesControllerParcelReturnedData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/api/deliveries/{id}/parcel-returned";
+};
+
+export type DeliveriesControllerParcelReturnedResponses = {
+  201: unknown;
+};
+
+export type DeliveriesControllerParcelDisputeData = {
+  /**
+   * DisputeParcelReturn
+   *
+   * Why the shop disputes the returned parcel or the goods refund
+   */
+  body: {
+    comment: string;
+  };
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/api/deliveries/{id}/parcel-dispute";
+};
+
+export type DeliveriesControllerParcelDisputeResponses = {
   201: unknown;
 };
 
@@ -9826,6 +9931,27 @@ export type AdminCouriersControllerAssignDeliveryData = {
 };
 
 export type AdminCouriersControllerAssignDeliveryResponses = {
+  201: unknown;
+};
+
+export type AdminCouriersControllerResolveGoodsRefundData = {
+  /**
+   * GoodsRefundDecision
+   *
+   * Back-office decision on the refund of the goods a courier advanced
+   */
+  body: {
+    decision: "CONFIRM" | "CANCEL";
+    note?: string;
+  };
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/api/admin/deliveries/{id}/goods-refund";
+};
+
+export type AdminCouriersControllerResolveGoodsRefundResponses = {
   201: unknown;
 };
 
@@ -13836,6 +13962,17 @@ export type AdminControllerGetSuppliersResponses = {
   200: unknown;
 };
 
+export type AdminControllerExportSuppliersData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/admin/suppliers/export";
+};
+
+export type AdminControllerExportSuppliersResponses = {
+  200: unknown;
+};
+
 export type AdminControllerGetSupplierByIdData = {
   body?: never;
   path: {
@@ -14101,6 +14238,45 @@ export type AdminControllerUpdateCourierPickupPolicyData = {
 };
 
 export type AdminControllerUpdateCourierPickupPolicyResponses = {
+  200: unknown;
+};
+
+export type AdminControllerUpdateBuyerUnreachablePolicyData = {
+  /**
+   * BuyerUnreachablePolicy
+   *
+   * Wait of the courier who cannot find the buyer, and whether customer-related failures need it first
+   */
+  body: {
+    waitMinutes: number;
+    gateEnforced: boolean;
+  };
+  path?: never;
+  query?: never;
+  url: "/api/admin/settings/buyer-unreachable";
+};
+
+export type AdminControllerUpdateBuyerUnreachablePolicyResponses = {
+  200: unknown;
+};
+
+export type AdminControllerUpdateOrderAttachmentPolicyData = {
+  /**
+   * OrderAttachmentPolicy
+   *
+   * When a new order travels with an earlier one, and what its delivery costs
+   */
+  body: {
+    radiusMeters: number;
+    supplement: number;
+    maxOrders: number;
+  };
+  path?: never;
+  query?: never;
+  url: "/api/admin/settings/order-attachment";
+};
+
+export type AdminControllerUpdateOrderAttachmentPolicyResponses = {
   200: unknown;
 };
 

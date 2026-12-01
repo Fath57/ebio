@@ -1,7 +1,9 @@
 import type { BannerOffers, DeliveryPricingConfig } from '@boilerstone/openapi-generator/client/types.gen'
+import type { BuyerUnreachableFormData } from '../forms/buyer-unreachable-form'
 import type { CommissionCategoryRate } from '../forms/commission-form'
 import type { EscrowReleaseFormData } from '../forms/escrow-release-form'
 import type { NewProductSettings } from '../forms/new-product-settings-form'
+import type { OrderAttachmentFormData } from '../forms/order-attachment-form'
 import type { PickupPolicyFormData } from '../forms/pickup-policy-form'
 import type { ReferralRewardsFormData } from '../forms/referral-rewards-form'
 import type { ExchangeRatesData, ExchangeRatesUpdate } from './exchange-rates-queries'
@@ -11,12 +13,14 @@ import {
   adminAssistantControllerUpdate,
   adminBannerOffersControllerGet,
   adminBannerOffersControllerUpdate,
+  adminControllerUpdateBuyerUnreachablePolicy,
   adminControllerUpdateCashOnDeliveryLimit,
   adminControllerUpdateCommissions,
   adminControllerUpdateCourierDebtLimit,
   adminControllerUpdateCourierOfferTimeout,
   adminControllerUpdateCourierPickupPolicy,
   adminControllerUpdateDeliveryCommission,
+  adminControllerUpdateOrderAttachmentPolicy,
   adminControllerUpdateSupplierDebtLimit,
   adminDeliveryPricingControllerGet,
   adminDeliveryPricingControllerUpdate,
@@ -48,6 +52,8 @@ export interface AdminSettingsData {
   supplierMaxDebt?: number
   courierOfferTimeoutSeconds?: number
   courierPickupPolicy?: PickupPolicyFormData
+  buyerUnreachablePolicy?: BuyerUnreachableFormData
+  orderAttachmentPolicy?: OrderAttachmentFormData
 }
 
 export interface AssistantSetting {
@@ -73,6 +79,8 @@ export interface SettingSave<T> {
 }
 
 export const DEFAULT_PICKUP_POLICY: PickupPolicyFormData = { timeoutMinutes: 25, warningMinutes: 10 }
+export const DEFAULT_BUYER_UNREACHABLE: BuyerUnreachableFormData = { waitMinutes: 7, gateEnforced: false }
+export const DEFAULT_ORDER_ATTACHMENT: OrderAttachmentFormData = { radiusMeters: 100, supplement: 0, maxOrders: 5 }
 
 function fetchDeliveryPricingQueryOptions() {
   return {
@@ -263,6 +271,20 @@ export function useAdminSettings() {
     return response.data
   }, invalidateSettings)
 
+  const buyerUnreachable = useSettingSave(async (policy: BuyerUnreachableFormData) => {
+    const response = await adminControllerUpdateBuyerUnreachablePolicy({ body: policy })
+    if (response.error)
+      throw new Error('Failed to update buyer unreachable policy')
+    return response.data
+  }, invalidateSettings)
+
+  const orderAttachment = useSettingSave(async (policy: OrderAttachmentFormData) => {
+    const response = await adminControllerUpdateOrderAttachmentPolicy({ body: policy })
+    if (response.error)
+      throw new Error('Failed to update order attachment policy')
+    return response.data
+  }, invalidateSettings)
+
   const debtLimit = useSettingSave(async (amount: number) => {
     const response = await adminControllerUpdateCourierDebtLimit({ body: { amount } })
     if (response.error)
@@ -405,6 +427,8 @@ export function useAdminSettings() {
     supplierDebtLimit,
     offerTimeout,
     pickupPolicy,
+    buyerUnreachable,
+    orderAttachment,
     deliveryPricing: { ...deliveryPricing, data: pricingQuery.data, isLoading: pricingQuery.isLoading },
     referralRewards: { ...referralRewards, data: referralQuery.data, isLoading: referralQuery.isLoading },
     bannerOffers: { ...bannerOffers, data: bannerOffersQuery.data, isLoading: bannerOffersQuery.isLoading },

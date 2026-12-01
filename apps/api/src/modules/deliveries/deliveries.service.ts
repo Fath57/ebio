@@ -5,7 +5,7 @@ import type {
   RegisterCourier,
   UpdateCourier,
 } from './contracts/delivery.contract'
-import type { ActiveRunRow, DeliveryAudience, OfferRow, RunOfferRow } from './deliveries.mapper'
+import type { ActiveRunRow, DeliveryAudience, DeliveryGroupView, OfferRow, RunOfferRow } from './deliveries.mapper'
 import { randomInt } from 'node:crypto'
 import { EntityManager } from '@mikro-orm/postgresql'
 import {
@@ -45,7 +45,7 @@ import { CourierProfile, VehicleType } from './entities/courier-profile.entity'
 import { DeliveryEvent, DeliveryEventType } from './entities/delivery-event.entity'
 import { DeliveryOfferResponse } from './entities/delivery-offer.entity'
 import { DeliveryRun, DeliveryRunOutcome, DeliveryRunStatus } from './entities/delivery-run.entity'
-import { Delivery, DeliveryFailReason, DeliveryProofType, DeliveryPurpose, DeliveryStatus, DispatchPhase } from './entities/delivery.entity'
+import { Delivery, DeliveryFailReason, DeliveryProofType, DeliveryPurpose, DeliveryStatus, DispatchPhase, GoodsRefundStatus } from './entities/delivery.entity'
 
 /** What the terroir module learns of a shop's order handed over at the eBio hub. */
 export interface ExportCollectionReceived {
@@ -70,6 +70,19 @@ export interface ExportCollectionPickedUp {
 export type ExportReceptionSource = 'HUB_CODE' | 'ADMIN_RECEIVED' | 'ADMIN_COLLECTED'
 
 /** What a delivery response needs, down to the products the courier carries. */
+/** The event an attached delivery logs when it follows its main run to a step (012). */
+const FOLLOW_EVENTS: Partial<Record<DeliveryStatus, DeliveryEventType>> = {
+  [DeliveryStatus.ACCEPTED]: DeliveryEventType.ACCEPTED,
+  [DeliveryStatus.PICKED_UP]: DeliveryEventType.PICKED_UP,
+  [DeliveryStatus.IN_TRANSIT]: DeliveryEventType.IN_TRANSIT,
+  [DeliveryStatus.DELIVERED]: DeliveryEventType.DELIVERED,
+  [DeliveryStatus.FAILED]: DeliveryEventType.FAILED,
+  [DeliveryStatus.AWAITING_COURIER]: DeliveryEventType.REASSIGNED,
+}
+
+/** Failures that blame the buyer: refused before the buyer wait is over (012). */
+const BUYER_RELATED_FAIL_REASONS = new Set<string>([DeliveryFailReason.ADDRESS_NOT_FOUND, DeliveryFailReason.CUSTOMER_ABSENT])
+
 const DELIVERY_POPULATE = [
   'order',
   'order.buyer',
@@ -340,6 +353,10 @@ export class DeliveriesService {
     const waitsForWindow = windowDispatchAt !== null && windowDispatchAt.getTime() > now.getTime()
     const existing = await this.em.findOne(Delivery, { order: { id: order.id } })
     if (existing) {
+      // Ready now, but it leaves with its main run, searched there.
+      if (existing.attachedTo) {
+        return existing
+      }
       if (existing.status === DeliveryStatus.AWAITING_COURIER && existing.dispatchPhase === DispatchPhase.SCHEDULED) {
         existing.pickupReadyAt = now
         existing.dispatchAt = waitsForWindow ? windowDispatchAt : now
@@ -443,10 +460,18 @@ export class DeliveriesService {
   }
 
   private async createDelivery(order: Order, schedule: { readyAt: Date, dispatchAt: Date } | null): Promise<Delivery | null> {
+    if (order.attachedToOrder) {
+      const attached = await this.createAttachedDelivery(order)
+      if (attached) {
+        return attached
+      }
+    }
     const supplier = order.supplier
     // A sponsored (free-delivery promotion) run is still paid to the courier
     // in full: the snapshot is the real fee, whoever covers it.
-    const deliveryFee = (order.deliveryFee || order.sponsoredDeliveryFee) ?? 0
+    // A partly offered one (an attached order gone its own way, 012) adds
+    // eBio's share to what the buyer paid.
+    const deliveryFee = (order.deliveryFee ?? 0) + (order.deliverySponsor ? order.sponsoredDeliveryFee ?? 0 : 0)
     const rate = await this.platformSettings.getDeliveryCommissionRate()
     // The delivery joins the run that collects from its shop, a cart may hold
     // several, and picking the wrong one would send the courier to the wrong
@@ -925,7 +950,10 @@ export class DeliveriesService {
               CASE WHEN d.pickup_location IS NOT NULL AND COALESCE(d.dropoff_latitude, o.delivery_latitude) IS NOT NULL
                 THEN ROUND((ST_Distance(d.pickup_location,
                   ST_SetSRID(ST_MakePoint(COALESCE(d.dropoff_longitude, o.delivery_longitude), COALESCE(d.dropoff_latitude, o.delivery_latitude)), 4326)::geography) / 1000)::numeric, 2)
-              END AS route_km
+              END AS route_km,
+              -- Orders of the same buyer travelling with this run (012).
+              (SELECT COUNT(*) FROM deliveries a WHERE a.attached_to_id = d.id AND a.status <> 'CANCELLED') AS attached_count,
+              (SELECT COALESCE(SUM(a.courier_fee), 0) FROM deliveries a WHERE a.attached_to_id = d.id AND a.status <> 'CANCELLED') AS attached_courier_fee
        FROM deliveries d
        JOIN orders o ON o.id = d.order_id
        JOIN suppliers s ON s.id = o.supplier_id
@@ -999,6 +1027,7 @@ export class DeliveriesService {
       payload: { courierId: profile.id },
     })
     await this.em.flush()
+    await this.syncGroup(delivery)
 
     const supplierUser = await this.resolveSupplierUser(delivery.order)
     await Promise.all([
@@ -1310,6 +1339,7 @@ export class DeliveriesService {
     }
 
     await this.ordersService.applyStatusFromDelivery(delivery.order.id, OrderStatus.IN_DELIVERY)
+    await this.syncGroup(delivery)
 
     await this.notificationsService.send({
       user: delivery.order.buyer,
@@ -1877,6 +1907,7 @@ export class DeliveriesService {
       occurredAt: when,
     })
     await this.em.flush()
+    await this.syncGroup(delivery)
     return delivery
   }
 
@@ -1956,6 +1987,8 @@ export class DeliveriesService {
     // ORDER_DELIVERED notification, cash commission and deliveredAt all come
     // from the existing order machinery.
     await this.ordersService.applyStatusFromDelivery(delivery.order.id, OrderStatus.DELIVERED)
+    // The attached orders were handed over at the same door, with the same code.
+    await this.syncGroup(delivery)
 
     if (gift) {
       await this.giftNotifier.notifyDelivered({
@@ -2023,7 +2056,11 @@ export class DeliveriesService {
       // Sponsored delivery: the buyer handed over no fee, so the courier is
       // credited their share like an online run and the sponsor is charged.
       const sponsored = order.deliverySponsor != null && order.sponsoredDeliveryFee > 0
-      const amount = isCash && !sponsored ? deliveryFee - courierFee : courierFee
+      // An attached order gone its own way (012) is only partly offered: the
+      // buyer paid the reduced fee, in cash into the courier's hand or online
+      // to eBio, and eBio covers the rest. 0 on a wholly offered delivery.
+      const buyerPaid = sponsored && order.deliverySponsor === 'PLATFORM' ? Math.round(order.deliveryFee ?? 0) : 0
+      const amount = isCash && !sponsored ? deliveryFee - courierFee : courierFee - (isCash ? buyerPaid : 0)
       if (!(amount > 0)) {
         return
       }
@@ -2065,8 +2102,10 @@ export class DeliveriesService {
       if (sponsored && order.deliverySponsor === 'PLATFORM') {
         await this.walletService.post(PlatformAccount.MARKETING, 'debit', {
           type: WalletTransactionType.PLATFORM_MARKETING,
-          amount: courierFee,
-          description: `Livraison offerte par eBio, commande #${order.orderNumber}`,
+          amount: courierFee - buyerPaid,
+          description: buyerPaid > 0
+            ? `Livraison prise en charge par eBio (commande partie seule), commande #${order.orderNumber}`
+            : `Livraison offerte par eBio, commande #${order.orderNumber}`,
           orderId: order.id,
           deliveryId: delivery.id,
         })
@@ -2107,6 +2146,7 @@ export class DeliveriesService {
     if (!ACTIVE_STATUSES.includes(delivery.status)) {
       throw new BadRequestException('Cette livraison ne peut plus être déclarée en échec')
     }
+    await this.assertBuyerWaitOver(delivery, data.reason)
 
     const when = await this.clampOccurredAt(delivery, data.occurredAt)
     delivery.status = DeliveryStatus.FAILED
@@ -2122,6 +2162,7 @@ export class DeliveriesService {
       payload: { reason: data.reason, comment: data.comment ?? null },
     })
     await this.em.flush()
+    await this.syncGroup(delivery)
 
     const isCollection = delivery.purpose === DeliveryPurpose.EXPORT_COLLECTION
     const supplierUser = await this.resolveSupplierUser(delivery.order)
@@ -2154,6 +2195,353 @@ export class DeliveriesService {
     return delivery
   }
 
+  // ===== Buyer unreachable (012) =====
+
+  /**
+   * A failure that blames the buyer (absent, address not found) needs the
+   * procedure first: a call, the buyer alerted, the wait over. Off while
+   * `buyer_unreachable_gate` is: couriers on an older app only know `fail`.
+   */
+  private async assertBuyerWaitOver(delivery: Delivery, reason: string): Promise<void> {
+    if (!BUYER_RELATED_FAIL_REASONS.has(reason) || delivery.purpose === DeliveryPurpose.EXPORT_COLLECTION) {
+      return
+    }
+    const { gateEnforced } = await this.platformSettings.getBuyerUnreachablePolicy()
+    if (!gateEnforced) {
+      return
+    }
+    if (!delivery.waitEndsAt || delivery.waitEndsAt.getTime() > Date.now()) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'UNREACHABLE_PROCEDURE_REQUIRED',
+        message: 'Appelez le client, puis touchez « Client introuvable » : il est prévenu et vous pourrez clôturer à la fin de l’attente.',
+        waitEndsAt: delivery.waitEndsAt?.toISOString() ?? null,
+      })
+    }
+  }
+
+  /** The courier tried to call the buyer from the app; journaled even when the call fails. */
+  async recordCallAttempt(deliveryId: string, userId: string, occurredAt?: string): Promise<Delivery> {
+    const delivery = await this.loadOwnedDelivery(deliveryId, userId)
+    if (!ACTIVE_STATUSES.includes(delivery.status)) {
+      throw new BadRequestException('Cette course n’est plus en cours')
+    }
+    const when = await this.clampOccurredAt(delivery, occurredAt)
+    this.em.create(DeliveryEvent, {
+      delivery,
+      type: DeliveryEventType.CALL_ATTEMPTED,
+      actorUserId: userId,
+      occurredAt: when,
+    })
+    await this.em.flush()
+    return delivery
+  }
+
+  /**
+   * « Client introuvable »: the buyer is alerted (push, in-app, SMS) and the
+   * wait starts. Needs a call first. Idempotent: a second tap neither
+   * restarts the wait nor alerts the buyer again.
+   */
+  async startBuyerWait(deliveryId: string, userId: string, occurredAt?: string): Promise<Delivery> {
+    const delivery = await this.loadOwnedDelivery(deliveryId, userId)
+    if (delivery.status !== DeliveryStatus.PICKED_UP && delivery.status !== DeliveryStatus.IN_TRANSIT) {
+      throw new BadRequestException('Récupérez d’abord le colis à la boutique')
+    }
+    if (delivery.purpose === DeliveryPurpose.EXPORT_COLLECTION) {
+      throw new BadRequestException('Une collecte se remet au point eBio : appelez le point de regroupement')
+    }
+    if (delivery.buyerAlertedAt) {
+      return delivery
+    }
+    const calls = await this.em.count(DeliveryEvent, { delivery: { id: delivery.id }, type: DeliveryEventType.CALL_ATTEMPTED })
+    if (calls === 0) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: 'CALL_REQUIRED',
+        message: 'Appelez d’abord le client depuis l’app : l’appel est noté, même s’il ne répond pas.',
+      })
+    }
+
+    const { waitMinutes } = await this.platformSettings.getBuyerUnreachablePolicy()
+    const when = await this.clampOccurredAt(delivery, occurredAt)
+    delivery.buyerAlertedAt = when
+    delivery.waitEndsAt = new Date(when.getTime() + waitMinutes * 60_000)
+    this.em.create(DeliveryEvent, {
+      delivery,
+      type: DeliveryEventType.BUYER_ALERTED,
+      actorUserId: userId,
+      occurredAt: when,
+      payload: { waitMinutes, waitEndsAt: delivery.waitEndsAt.toISOString() },
+    })
+    await this.em.flush()
+
+    const courier = delivery.courier
+    const courierName = courier?.fullName ?? 'Votre livreur'
+    const phone = courier?.phone ? ` au ${courier.phone}` : ''
+    try {
+      await this.notificationsService.send({
+        user: delivery.order.buyer,
+        type: NotificationType.COURIER_WAITING,
+        title: 'Votre livreur vous attend',
+        body: `${courierName} est arrivé et ne vous trouve pas. Appelez-le${phone} : il attend ${waitMinutes} minutes (commande ${delivery.order.orderNumber}).`,
+        data: { deliveryId: delivery.id, orderId: delivery.order.id, waitEndsAt: delivery.waitEndsAt.toISOString() },
+        channels: [NotificationChannel.PUSH, NotificationChannel.IN_APP, NotificationChannel.SMS],
+      })
+    }
+    catch (error) {
+      this.logger.error(`Buyer wait alert not sent for delivery ${delivery.id}`, error instanceof Error ? error.stack : String(error))
+    }
+    return delivery
+  }
+
+  /**
+   * End of the wait without the buyer: the run closes as unreachable and the
+   * courier is paid for the trip (FR-007). Online: their usual share. Cash:
+   * they collected nothing, eBio pays the share (FR-022) and the shop owes
+   * them back the goods they advanced, once the parcel is returned (FR-023).
+   */
+  async closeUnreachable(deliveryId: string, userId: string): Promise<Delivery> {
+    const delivery = await this.loadOwnedDelivery(deliveryId, userId)
+    if (!ACTIVE_STATUSES.includes(delivery.status)) {
+      throw new BadRequestException('Cette course n’est plus en cours')
+    }
+    if (!delivery.waitEndsAt) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: 'WAIT_NOT_STARTED',
+        message: 'Touchez d’abord « Client introuvable » pour prévenir le client.',
+      })
+    }
+    if (delivery.waitEndsAt.getTime() > Date.now()) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'WAIT_NOT_OVER',
+        message: 'Le client a encore un peu de temps pour se manifester.',
+        waitEndsAt: delivery.waitEndsAt.toISOString(),
+      })
+    }
+
+    const now = new Date()
+    delivery.status = DeliveryStatus.FAILED
+    delivery.failedAt = now
+    delivery.failReason = DeliveryFailReason.CUSTOMER_UNREACHABLE
+    this.em.create(DeliveryEvent, {
+      delivery,
+      type: DeliveryEventType.UNREACHABLE_CLOSED,
+      actorUserId: userId,
+      occurredAt: now,
+    })
+    await this.em.flush()
+
+    await this.settleUnreachable(delivery)
+    await this.syncGroup(delivery)
+    return delivery
+  }
+
+  /**
+   * One delivery closed unreachable, main or attached: the courier's pay and,
+   * on a cash order, the goods the shop now owes them, announced to the shop.
+   */
+  private async settleUnreachable(delivery: Delivery): Promise<void> {
+    const order = delivery.order
+    const isCash = order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY
+    const goodsToRefund = isCash ? Math.max(0, Math.round(order.totalAmount - (order.deliveryFee ?? 0))) : 0
+    if (goodsToRefund > 0 && !delivery.goodsRefundStatus) {
+      delivery.goodsRefundStatus = GoodsRefundStatus.PENDING
+      delivery.goodsRefundAmount = goodsToRefund.toFixed(2)
+      await this.em.flush()
+    }
+
+    if (await this.giftCheckoutOf(order)) {
+      await this.settleFailedGiftCourier(delivery)
+      await this.giftFailure.onGiftDeliveryFailed(delivery)
+    }
+    else if (isCash) {
+      await this.settleUnreachableCash(delivery)
+    }
+    else {
+      await this.settleCourierWallet(delivery)
+    }
+
+    const supplierUser = await this.resolveSupplierUser(order)
+    if (supplierUser) {
+      await this.notificationsService.send({
+        user: supplierUser,
+        type: NotificationType.PARCEL_RETURN_PENDING,
+        title: 'Colis rapporté à la boutique',
+        body: goodsToRefund > 0
+          ? `Client injoignable pour la commande ${order.orderNumber} : le livreur vous rapporte le colis. À son retour, confirmez-le dans l’app : ${goodsToRefund.toLocaleString('fr-FR')} FCFA lui seront rendus depuis votre portefeuille.`
+          : `Client injoignable pour la commande ${order.orderNumber} : le livreur vous rapporte le colis.`,
+        data: { deliveryId: delivery.id, orderId: order.id, goodsToRefund },
+        channels: [NotificationChannel.PUSH, NotificationChannel.IN_APP],
+      })
+    }
+  }
+
+  /** Cash run closed unreachable: the courier's share, paid by eBio. Idempotent. */
+  private async settleUnreachableCash(delivery: Delivery): Promise<void> {
+    const courier = delivery.courier
+    if (!courier) {
+      return
+    }
+    try {
+      const already = await this.em.getConnection().execute(
+        `SELECT 1 FROM wallet_transactions WHERE delivery_id = ? AND type IN ('DELIVERY_EARNING', 'DELIVERY_COMMISSION') LIMIT 1`,
+        [delivery.id],
+      )
+      const amount = Math.round(delivery.courierFee ?? 0)
+      if (already.length > 0 || !(amount > 0)) {
+        return
+      }
+      const orderNumber = delivery.order.orderNumber
+      const wallet = await this.walletService.getOrCreate({ courierId: courier.id })
+      await this.walletService.credit(wallet.id, {
+        type: WalletTransactionType.DELIVERY_EARNING,
+        amount,
+        description: `Course payée par eBio, client injoignable, commande #${orderNumber}`,
+        orderId: delivery.order.id,
+        deliveryId: delivery.id,
+      })
+      await this.walletService.post(PlatformAccount.DELIVERY_COMMISSION, 'debit', {
+        type: WalletTransactionType.DELIVERY_UNREACHABLE_COST,
+        amount,
+        description: `Course client injoignable payée au livreur, commande #${orderNumber}`,
+        orderId: delivery.order.id,
+        deliveryId: delivery.id,
+      })
+      const courierUser = await this.em.findOneOrFail(User, { id: courier.user.id })
+      await this.notificationsService.send({
+        user: courierUser,
+        type: NotificationType.COURIER_EARNING,
+        title: 'Course réglée',
+        body: `+${amount.toLocaleString('fr-FR')} FCFA crédités : client injoignable, eBio paie votre course`,
+        data: { deliveryId: delivery.id, orderId: delivery.order.id, amount },
+        channels: [NotificationChannel.PUSH, NotificationChannel.IN_APP],
+      })
+    }
+    catch (error) {
+      this.logger.error(`Unreachable cash settlement failed for delivery ${delivery.id}`, error instanceof Error ? error.stack : String(error))
+    }
+  }
+
+  /** The shop got its parcel back: the goods the courier advanced go back to them. */
+  async confirmParcelReturned(deliveryId: string, userId: string): Promise<Delivery> {
+    const delivery = await this.loadDelivery(deliveryId)
+    await this.assertShopOwner(delivery, userId)
+    if (delivery.goodsRefundStatus !== GoodsRefundStatus.PENDING) {
+      throw new BadRequestException('Aucun remboursement en attente pour ce colis')
+    }
+    await this.refundGoodsToCourier(delivery, userId, [GoodsRefundStatus.PENDING])
+    return this.loadDelivery(deliveryId, { refresh: true })
+  }
+
+  /** The shop disputes the return (parcel missing, damaged): support decides. */
+  async disputeParcelReturn(deliveryId: string, userId: string, comment: string): Promise<Delivery> {
+    const delivery = await this.loadDelivery(deliveryId)
+    await this.assertShopOwner(delivery, userId)
+    if (delivery.goodsRefundStatus !== GoodsRefundStatus.PENDING) {
+      throw new BadRequestException('Aucun remboursement en attente pour ce colis')
+    }
+    delivery.goodsRefundStatus = GoodsRefundStatus.DISPUTED
+    this.em.create(DeliveryEvent, {
+      delivery,
+      type: DeliveryEventType.GOODS_REFUND_DISPUTED,
+      actorUserId: userId,
+      payload: { comment },
+    })
+    await this.em.flush()
+    return delivery
+  }
+
+  /** Back office: settles a disputed return, or forces / cancels a pending one. */
+  async resolveGoodsRefund(deliveryId: string, adminUserId: string, decision: 'CONFIRM' | 'CANCEL', note?: string): Promise<Delivery> {
+    const delivery = await this.loadDelivery(deliveryId)
+    const open = [GoodsRefundStatus.PENDING, GoodsRefundStatus.DISPUTED]
+    if (!delivery.goodsRefundStatus || !open.includes(delivery.goodsRefundStatus)) {
+      throw new BadRequestException('Aucun remboursement en attente pour ce colis')
+    }
+    if (decision === 'CONFIRM') {
+      await this.refundGoodsToCourier(delivery, adminUserId, open, note)
+    }
+    else {
+      delivery.goodsRefundStatus = GoodsRefundStatus.CANCELLED
+      this.em.create(DeliveryEvent, {
+        delivery,
+        type: DeliveryEventType.GOODS_REFUND_DISPUTED,
+        actorUserId: adminUserId,
+        payload: { decision, note: note ?? null },
+      })
+      await this.em.flush()
+    }
+    return this.loadDelivery(deliveryId, { refresh: true })
+  }
+
+  /**
+   * Moves the goods from the shop wallet to the courier's, once: the status
+   * switch is the lock (a conditional UPDATE only one caller wins).
+   */
+  private async refundGoodsToCourier(delivery: Delivery, actorUserId: string, from: GoodsRefundStatus[], note?: string): Promise<void> {
+    const amount = Math.round(Number(delivery.goodsRefundAmount ?? 0))
+    const courier = delivery.courier
+    const won = await this.em.getConnection().execute(
+      `UPDATE deliveries SET goods_refund_status = ?, "updatedAt" = NOW()
+       WHERE id = ? AND goods_refund_status IN (${from.map(() => '?').join(', ')}) RETURNING id`,
+      [GoodsRefundStatus.CONFIRMED, delivery.id, ...from],
+    )
+    if (won.length === 0) {
+      throw new ConflictException('Ce remboursement vient d’être traité')
+    }
+    this.em.create(DeliveryEvent, {
+      delivery,
+      type: DeliveryEventType.GOODS_REFUND_CONFIRMED,
+      actorUserId,
+      payload: { amount, note: note ?? null },
+    })
+    await this.em.flush()
+    if (!courier || !(amount > 0)) {
+      return
+    }
+    const orderNumber = delivery.order.orderNumber
+    const shopWallet = await this.walletService.getOrCreate({ supplierId: delivery.order.supplier.id })
+    await this.walletService.debit(shopWallet.id, {
+      type: WalletTransactionType.COURIER_GOODS_REFUND,
+      amount,
+      description: `Articles avancés par le livreur, rendus au retour du colis, commande #${orderNumber}`,
+      orderId: delivery.order.id,
+      deliveryId: delivery.id,
+      allowNegative: true,
+    })
+    const courierWallet = await this.walletService.getOrCreate({ courierId: courier.id })
+    await this.walletService.credit(courierWallet.id, {
+      type: WalletTransactionType.COURIER_GOODS_REFUND,
+      amount,
+      description: `Articles avancés remboursés par la boutique, commande #${orderNumber}`,
+      orderId: delivery.order.id,
+      deliveryId: delivery.id,
+    })
+    try {
+      const courierUser = await this.em.findOneOrFail(User, { id: courier.user.id })
+      await this.notificationsService.send({
+        user: courierUser,
+        type: NotificationType.COURIER_EARNING,
+        title: 'Articles remboursés',
+        body: `+${amount.toLocaleString('fr-FR')} FCFA : la boutique a récupéré le colis de la commande #${orderNumber}`,
+        data: { deliveryId: delivery.id, orderId: delivery.order.id, amount },
+        channels: [NotificationChannel.PUSH, NotificationChannel.IN_APP],
+      })
+    }
+    catch (error) {
+      this.logger.error(`Goods refund notice not sent for delivery ${delivery.id}`, error instanceof Error ? error.stack : String(error))
+    }
+  }
+
+  private async assertShopOwner(delivery: Delivery, userId: string): Promise<void> {
+    const supplierUser = await this.resolveSupplierUser(delivery.order)
+    if (supplierUser?.id !== userId) {
+      throw new ForbiddenException('Cette commande n’est pas celle de votre boutique')
+    }
+  }
+
   /** The courier made the trip: settled as for a delivered run (never cash for a gift). */
   private async settleFailedGiftCourier(delivery: Delivery): Promise<void> {
     if (!delivery.deliveryRun) {
@@ -2177,6 +2565,8 @@ export class DeliveriesService {
 
     return this.em.find(Delivery, {
       courier: { id: profile.id },
+      // Attached orders show inside their main run, not as runs of their own.
+      attachedTo: null,
       ...(statuses ? { status: { $in: statuses } } : {}),
     }, {
       populate: [...DELIVERY_POPULATE],
@@ -2204,6 +2594,18 @@ export class DeliveriesService {
 
   async getEvents(deliveryId: string): Promise<DeliveryEvent[]> {
     return this.em.find(DeliveryEvent, { delivery: { id: deliveryId } }, { orderBy: { occurredAt: 'ASC' } })
+  }
+
+  /** The run's travelling group (012): the main delivery, or the ones attached to it. */
+  async getGroupView(delivery: Delivery): Promise<DeliveryGroupView> {
+    const main = delivery.attachedTo
+      ? await this.em.findOne(Delivery, { id: delivery.attachedTo.id }, { populate: ['order'] })
+      : null
+    const attached = await this.em.find(Delivery, { attachedTo: { id: delivery.id }, status: { $ne: DeliveryStatus.CANCELLED } }, {
+      populate: ['order', 'order.items', 'order.items.product', 'order.items.variant'],
+      orderBy: { createdAt: 'ASC' },
+    })
+    return { main, attached }
   }
 
   /** Supplier-triggered manual rebroadcast (widened radius). */
@@ -2245,10 +2647,238 @@ export class DeliveriesService {
         type: DeliveryEventType.SELF_DELIVERED,
       })
       await this.em.flush()
+      await this.syncGroup(delivery)
       return
     }
     if (ACTIVE_STATUSES.includes(delivery.status)) {
       throw new ConflictException('Un livreur a déjà pris cette course en charge')
+    }
+  }
+
+  // ===== Orders travelling together (012) =====
+
+  /**
+   * The delivery of an order priced to travel with an earlier one: it joins
+   * that run (same courier if one is assigned), carries the reduced fee as
+   * the courier's own supplement, and is never offered on its own. Null when
+   * the earlier run left or ended meanwhile: the caller then creates an
+   * ordinary delivery, the gap with the reduced fee paid by eBio.
+   */
+  private async createAttachedDelivery(order: Order): Promise<Delivery | null> {
+    const mainOrderId = order.attachedToOrder?.id
+    const main = mainOrderId
+      ? await this.em.findOne(Delivery, { order: { id: mainOrderId } }, { populate: ['order', 'courier', 'courier.user'] })
+      : null
+    if (!main || main.attachedTo || (main.status !== DeliveryStatus.AWAITING_COURIER && main.status !== DeliveryStatus.ACCEPTED)) {
+      return this.createDetachedFromStart(order)
+    }
+
+    const supplement = Math.round(order.deliveryFee ?? 0)
+    const delivery = this.em.create(Delivery, {
+      order,
+      attachedTo: main,
+      courier: main.courier ?? null,
+      status: main.status,
+      acceptedAt: main.acceptedAt,
+      pickupAddress: main.pickupAddress,
+      dropoffAddress: order.deliveryAddress ?? main.dropoffAddress,
+      offeredAt: new Date(),
+      deliveryFee: supplement,
+      // All of it the courier's: the buyer pays exactly the supplement.
+      courierFee: supplement,
+      // Never searched on its own: SCHEDULED without a date keeps it out of
+      // every offer, broadcast and scheduled-dispatch query.
+      dispatchPhase: DispatchPhase.SCHEDULED,
+      pickupReadyAt: main.pickupReadyAt ?? null,
+      dispatchAt: null,
+    })
+    this.em.create(DeliveryEvent, {
+      delivery,
+      type: DeliveryEventType.ATTACHED,
+      payload: { orderNumber: order.orderNumber, mainDeliveryId: main.id, mainOrderNumber: main.order.orderNumber },
+    })
+    this.em.create(DeliveryEvent, {
+      delivery: main,
+      type: DeliveryEventType.ATTACHED,
+      payload: { orderNumber: order.orderNumber, attachedDeliveryId: delivery.id },
+    })
+    await this.em.flush()
+    await this.snapshotShopPosition(delivery, order)
+
+    const supplierUser = await this.resolveSupplierUser(order)
+    if (supplierUser) {
+      await this.notificationsService.send({
+        user: supplierUser,
+        type: NotificationType.DELIVERY_ORDER_ATTACHED,
+        title: 'Deux commandes, un seul passage',
+        body: `La commande ${order.orderNumber} part avec la ${main.order.orderNumber} (même client) : préparez-les ensemble pour le livreur.`,
+        data: { deliveryId: delivery.id, orderId: order.id, mainOrderId: main.order.id },
+        channels: [NotificationChannel.PUSH, NotificationChannel.IN_APP],
+      })
+    }
+
+    if (main.courier) {
+      try {
+        const courierUser = await this.em.findOneOrFail(User, { id: main.courier.user.id })
+        await this.notificationsService.send({
+          user: courierUser,
+          type: NotificationType.DELIVERY_ORDER_ATTACHED,
+          title: 'Une commande ajoutée à votre course',
+          body: `Le même client a commandé à nouveau chez ${order.supplier.shopName} : la commande ${order.orderNumber} part avec la ${main.order.orderNumber}${supplement > 0 ? `, +${supplement.toLocaleString('fr-FR')} FCFA pour vous` : ', même trajet'}.`,
+          data: { deliveryId: main.id, attachedDeliveryId: delivery.id, orderId: order.id, amount: supplement },
+          channels: [NotificationChannel.PUSH, NotificationChannel.IN_APP],
+        })
+      }
+      catch (error) {
+        this.logger.error(`Attachment notice not sent for delivery ${delivery.id}`, error instanceof Error ? error.stack : String(error))
+      }
+    }
+    return delivery
+  }
+
+  /**
+   * The order was priced to travel with an earlier one that left without it:
+   * it gets an ordinary delivery right away, the courier the full fare.
+   */
+  private async createDetachedFromStart(order: Order): Promise<Delivery | null> {
+    await this.coverDetachedFee(order)
+    return null
+  }
+
+  /**
+   * The buyer paid the reduced fee; the real fare is quoted and eBio covers
+   * the gap as a partly offered delivery (PLATFORM sponsor). Sets the fee
+   * the delivery snapshots at creation: the order's fee plus the gap.
+   */
+  private async coverDetachedFee(order: Order): Promise<{ fee: number, gap: number }> {
+    const paid = Math.round(order.deliveryFee ?? 0)
+    const quote = await this.deliveryPricing.quote({
+      supplierId: order.supplier.id,
+      itemsTotal: Math.max(0, order.totalAmount - paid),
+      isDelivery: true,
+      latitude: order.deliveryLatitude ?? null,
+      longitude: order.deliveryLongitude ?? null,
+    })
+    const fee = Math.max(paid, Math.round(quote.fee ?? 0))
+    const gap = fee - paid
+    if (gap > 0) {
+      order.deliverySponsor = 'PLATFORM'
+      order.sponsoredDeliveryFee = gap
+      await this.em.flush()
+    }
+    return { fee, gap }
+  }
+
+  /**
+   * Makes the deliveries attached to `main` follow it: courier, step, code.
+   * Every lone-delivery transition calls it after its own work; a no-op on a
+   * delivery travelling alone.
+   */
+  async syncGroup(main: Delivery): Promise<void> {
+    if (main.attachedTo) {
+      return
+    }
+    const attached = await this.em.find(Delivery, { attachedTo: { id: main.id } }, { populate: [...DELIVERY_POPULATE] })
+    for (const follower of attached) {
+      try {
+        await this.followMain(follower, main)
+      }
+      catch (error) {
+        this.logger.error(`Attached delivery ${follower.id} did not follow ${main.id}`, error instanceof Error ? error.stack : String(error))
+      }
+    }
+  }
+
+  private async followMain(follower: Delivery, main: Delivery): Promise<void> {
+    const before = follower.status
+    const closed = [DeliveryStatus.DELIVERED, DeliveryStatus.FAILED, DeliveryStatus.CANCELLED]
+    if (closed.includes(before)) {
+      return
+    }
+    if (main.status === DeliveryStatus.CANCELLED) {
+      await this.detach(follower, 'MAIN_CANCELLED')
+      return
+    }
+    const leaving = [DeliveryStatus.PICKED_UP, DeliveryStatus.IN_TRANSIT, DeliveryStatus.DELIVERED].includes(main.status)
+    const stillAtShop = before === DeliveryStatus.AWAITING_COURIER || before === DeliveryStatus.ACCEPTED
+    if (leaving && stillAtShop && follower.order.status !== OrderStatus.READY) {
+      // Not ready when the courier left: it goes on its own, the buyer pays nothing more.
+      await this.detach(follower, 'NOT_READY')
+      return
+    }
+    if (before === main.status && follower.courier?.id === main.courier?.id) {
+      return
+    }
+
+    follower.courier = main.courier ?? null
+    follower.status = main.status
+    follower.acceptedAt = main.acceptedAt
+    follower.pickedUpAt = main.pickedUpAt
+    follower.inTransitAt = main.inTransitAt
+    follower.deliveredAt = main.deliveredAt
+    follower.failedAt = main.failedAt
+    follower.failReason = main.failReason
+    follower.failComment = main.failComment
+    follower.confirmationCode = main.confirmationCode
+    follower.proofType = main.proofType
+    follower.buyerAlertedAt = main.buyerAlertedAt
+    follower.waitEndsAt = main.waitEndsAt
+    const eventType = FOLLOW_EVENTS[main.status]
+    if (eventType) {
+      this.em.create(DeliveryEvent, {
+        delivery: follower,
+        type: eventType,
+        payload: { followsDeliveryId: main.id },
+      })
+    }
+    await this.em.flush()
+
+    if (stillAtShop && leaving) {
+      await this.ordersService.applyStatusFromDelivery(follower.order.id, OrderStatus.IN_DELIVERY)
+    }
+    if (main.status === DeliveryStatus.DELIVERED) {
+      await this.settleCourierWallet(follower)
+      await this.ordersService.applyStatusFromDelivery(follower.order.id, OrderStatus.DELIVERED)
+    }
+    if (main.status === DeliveryStatus.FAILED && main.failReason === DeliveryFailReason.CUSTOMER_UNREACHABLE) {
+      await this.settleUnreachable(follower)
+    }
+  }
+
+  /**
+   * An attached delivery goes its own way: real fare quoted, the gap with
+   * the reduced fee covered by eBio, an ordinary search (now if the order is
+   * ready, when it becomes ready otherwise). The buyer pays nothing more.
+   */
+  private async detach(follower: Delivery, reason: 'NOT_READY' | 'MAIN_CANCELLED'): Promise<void> {
+    const { fee } = await this.coverDetachedFee(follower.order)
+    const rate = await this.platformSettings.getDeliveryCommissionRate()
+    const ready = follower.order.status === OrderStatus.READY
+    follower.attachedTo = null
+    follower.courier = null
+    follower.status = DeliveryStatus.AWAITING_COURIER
+    follower.acceptedAt = undefined
+    follower.confirmationCode = undefined
+    follower.deliveryFee = fee
+    follower.courierFee = computeCourierFee(fee, rate)
+    follower.dispatchPhase = ready ? DispatchPhase.BROADCAST : DispatchPhase.SCHEDULED
+    follower.dispatchAt = null
+    follower.pickupReadyAt = ready ? new Date() : null
+    this.em.create(DeliveryEvent, {
+      delivery: follower,
+      type: DeliveryEventType.DETACHED,
+      payload: { reason, fee },
+    })
+    await this.em.flush()
+    if (!ready) {
+      // createForOrder starts the search when the shop marks it ready.
+      return
+    }
+    try {
+      await this.dispatchService.startDispatch(follower.id)
+    }
+    catch (error) {
+      this.logger.error(`Dispatch after detachment failed for delivery ${follower.id}`, error instanceof Error ? error.stack : String(error))
     }
   }
 
@@ -2280,6 +2910,7 @@ export class DeliveriesService {
         type: DeliveryEventType.SELF_DELIVERED,
       })
       await this.em.flush()
+      await this.syncGroup(delivery)
       return
     }
     const closable = ACTIVE_STATUSES.includes(delivery.status) || delivery.status === DeliveryStatus.FAILED
@@ -2300,6 +2931,7 @@ export class DeliveriesService {
     await this.em.flush()
 
     await this.settleCourierWallet(delivery)
+    await this.syncGroup(delivery)
   }
 
   /** Order cancelled while a delivery exists: close it and warn the courier. */
@@ -2321,6 +2953,8 @@ export class DeliveriesService {
       type: DeliveryEventType.ORDER_CANCELLED,
     })
     await this.em.flush()
+    // The orders that were to travel with it go their own way.
+    await this.syncGroup(delivery)
 
     if (assignedCourier) {
       await this.notificationsService.send({
@@ -2353,6 +2987,10 @@ export class DeliveriesService {
 
   private async loadOwnedDelivery(deliveryId: string, userId: string): Promise<Delivery> {
     const delivery = await this.loadDelivery(deliveryId)
+    if (delivery.attachedTo) {
+      // It follows its main run: every step is taken there, once for all.
+      throw new ConflictException('Cette commande part avec une autre : agissez sur la course principale')
+    }
     if (delivery.courier?.user?.id !== userId) {
       const profile = await this.em.findOne(CourierProfile, { user: { id: userId } })
       if (!profile || delivery.courier?.id !== profile.id) {
@@ -2453,6 +3091,7 @@ export class DeliveriesService {
       ADDRESS_NOT_FOUND: 'adresse introuvable',
       CUSTOMER_REFUSED: 'refus du client',
       OTHER: 'autre motif',
+      CUSTOMER_UNREACHABLE: 'client injoignable',
     }
     return labels[reason] ?? reason
   }

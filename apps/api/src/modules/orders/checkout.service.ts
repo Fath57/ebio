@@ -10,6 +10,7 @@ import { isOpenNow, nextOpening } from '../../common/opening-hours'
 import { User } from '../auth/auth.entity'
 import { ExchangeRatesService } from '../currency/exchange-rates.service'
 import { toDisplayAmount } from '../currency/fx-math'
+import { findAttachableOrder } from '../deliveries/attachment'
 import { ORDER_DELIVERY_HOOKS } from '../deliveries/deliveries.tokens'
 import { FamilyWalletMember } from '../family-wallet/entities/family-wallet-member.entity'
 import { FamilyNotifierService } from '../family-wallet/family-notifier.service'
@@ -223,6 +224,19 @@ export class CheckoutService {
       latitude: data.deliveryLatitude,
       longitude: data.deliveryLongitude,
     })
+    // Same buyer, same shop, same place, the earlier order not picked up yet:
+    // this cart travels with it, for a reduced fee (012).
+    const attachment = isDelivery && recipient === null && baskets.length === 1
+      ? await this.findAttachment(buyerId, baskets[0].supplier.id, data, quote.fee)
+      : null
+    // The reason stays the fare's own: published apps treat an unknown one
+    // as « position à choisir » and would block the order. `attachment` says it.
+    if (attachment) {
+      quote.fee = attachment.supplement
+      for (const run of quote.runs) {
+        run.fee = attachment.supplement
+      }
+    }
     const total = itemsTotal + (quote.fee ?? 0)
     const currency = data.displayCurrency ?? 'XOF'
     const rate = await this.exchangeRates.effectiveRate(currency)
@@ -233,6 +247,7 @@ export class CheckoutService {
       discount,
       deliveryFee: quote.fee,
       deliveryReason: quote.reason,
+      attachment,
       deliveryDistanceKm: quote.distanceKm,
       runs: isDelivery
         ? quote.runs.map(run => ({
@@ -258,6 +273,37 @@ export class CheckoutService {
       // What each family wallet the buyer belongs to could pay of this cart,
       // and why not when it cannot: said before the tap, re-checked at payment.
       familyWallets: await this.familyPayment.optionsFor(buyerId, total, baskets.flatMap(basket => basket.lines)),
+    }
+  }
+
+  /**
+   * The earlier order this cart can travel with, and what delivery then
+   * costs. Only when a fee is due: a free delivery stays free.
+   */
+  private async findAttachment(
+    buyerId: string,
+    supplierId: string,
+    data: CheckoutPreview,
+    normalFee: number | null,
+  ): Promise<CheckoutPreviewResponse['attachment']> {
+    if (normalFee === null || normalFee <= 0 || data.deliveryLatitude == null || data.deliveryLongitude == null) {
+      return null
+    }
+    const policy = await this.platformSettings.getOrderAttachmentPolicy()
+    const found = await findAttachableOrder(this.em, {
+      buyerId,
+      supplierId,
+      latitude: data.deliveryLatitude,
+      longitude: data.deliveryLongitude,
+    }, policy)
+    if (!found) {
+      return null
+    }
+    return {
+      orderId: found.orderId,
+      orderNumber: found.orderNumber,
+      supplement: Math.min(policy.supplement, normalFee),
+      normalFee,
     }
   }
 
@@ -448,6 +494,7 @@ export class CheckoutService {
             // again, and the cash to collect is read where it has always
             // been read.
             deliveryFee: quote.deliveryFee ?? 0,
+            attachedToOrderId: quote.attachment?.orderId ?? null,
           },
         )
         entities.push(order)

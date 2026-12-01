@@ -113,6 +113,17 @@ export const checkoutPreviewResponseSchema = z.object({
    */
   deliveryFee: z.number().nullable(),
   deliveryReason: deliveryReasonEnum,
+  /**
+   * The earlier order of the same shop, to the same place, this cart will
+   * travel with (012): one trip, a reduced delivery fee. Null otherwise.
+   */
+  attachment: z.object({
+    orderId: z.string().uuid(),
+    orderNumber: z.string(),
+    /** What the buyer pays for delivery instead of `normalFee`. */
+    supplement: z.number(),
+    normalFee: z.number(),
+  }).nullable(),
   /** Cumulated distance of the runs, pickups included. */
   deliveryDistanceKm: z.number().nullable(),
   /** The breakdown, for the back-office and tracking. Empty on pickup. */

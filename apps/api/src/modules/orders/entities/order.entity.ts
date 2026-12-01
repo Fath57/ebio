@@ -64,6 +64,14 @@ export class Order {
   @ManyToOne(() => Checkout, { fieldName: 'checkout_id', nullable: true })
   checkout?: Rel<Checkout>
 
+  /**
+   * An earlier order of the same buyer and shop to the same place this one
+   * was priced to travel with (012). Kept after a detachment: it records
+   * why the delivery fee was reduced.
+   */
+  @ManyToOne(() => Order, { fieldName: 'attached_to_order_id', nullable: true })
+  attachedToOrder?: Rel<Order> | null
+
   @Enum({ items: () => OrderStatus, default: OrderStatus.PLACED })
   status: OrderStatus = OrderStatus.PLACED
 

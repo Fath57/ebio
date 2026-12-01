@@ -137,6 +137,8 @@ interface BasketLine {
  */
 export interface CheckoutOrderContext {
   checkout: Checkout
+  /** The earlier order this one travels with, priced at the checkout (012). */
+  attachedToOrderId?: string | null
   /**
    * Number allocated by the checkout. The in-house computation counts the
    * day's orders with a raw query, which does not see inserts still inside the
@@ -319,6 +321,7 @@ export class OrdersService {
       buyer,
       supplier,
       checkout: checkoutContext?.checkout,
+      attachedToOrder: checkoutContext?.attachedToOrderId ? this.em.getReference(Order, checkoutContext.attachedToOrderId) : null,
       // An online payment may never come: until FedaPay confirms it, the
       // order stays PENDING_PAYMENT and the shop does not see it.
       status: data.paymentMethod === PaymentMethod.FEDAPAY

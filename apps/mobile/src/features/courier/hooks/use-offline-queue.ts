@@ -123,7 +123,7 @@ export function useOfflineQueue(onFlushed?: () => void) {
 
   const sendTransition = useCallback((
     deliveryId: string,
-    action: 'pickup' | 'start' | 'complete' | 'fail',
+    action: 'pickup' | 'start' | 'complete' | 'fail' | 'call-attempt' | 'buyer-unreachable' | 'close-unreachable',
     body: Record<string, unknown> = {},
   ) => send(deliveryId, `/api/deliveries/${deliveryId}/${action}`, body), [send])
 

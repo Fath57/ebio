@@ -32,9 +32,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { BackLink } from '@/features/admin/common/components/back-link'
+import { ConfirmDialog } from '@/features/admin/common/components/confirm-dialog'
 import { StatusBadge } from '@/features/admin/common/components/status-badge'
 import { Can } from '@/lib/casl/can'
 import { fetchAdminDeliveryQueryOptions, formatDistance } from '../../deliveries/utils/deliveries-queries'
+import { GoodsRefundCard } from '../components/goods-refund-card'
 import { DeliveryWindowForm } from '../forms/delivery-window-form'
 import { formatBeninWindow, WINDOW_EDITABLE_ORDER_STATUSES } from '../utils/delivery-window'
 import { ORDER_STATUS_TONES } from '../utils/order-status'
@@ -104,6 +106,8 @@ export default function AdminOrderDetailPage() {
   const queryClient = useQueryClient()
   const [pendingStatus, setPendingStatus] = useState<string | null>(null)
   const [isWindowDialogOpen, setIsWindowDialogOpen] = useState(false)
+  // « Livrée » on a failed run pays the courier: said before it happens (012).
+  const [confirmFailedDelivered, setConfirmFailedDelivered] = useState(false)
   const { data: order, isLoading } = useQuery({
     ...fetchAdminOrderQueryOptions(orderId ?? ''),
     enabled: Boolean(orderId),
@@ -120,6 +124,8 @@ export default function AdminOrderDetailPage() {
     mutationFn: (status: string) => updateAdminOrderStatus(orderId ?? '', status),
     onSuccess: () => {
       setPendingStatus(null)
+      setConfirmFailedDelivered(false)
+      queryClient.invalidateQueries({ queryKey: ['admin', 'deliveries'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'orders', orderId] })
     },
@@ -153,6 +159,17 @@ export default function AdminOrderDetailPage() {
   const windowLabel = order.deliveryWindowStart && order.deliveryWindowEnd
     ? formatBeninWindow(order.deliveryWindowStart, order.deliveryWindowEnd)
     : t('admin.orders.window.asap')
+  const failedRunPaidOnDelivered = pendingStatus === 'DELIVERED'
+    && delivery?.status === 'FAILED'
+    && Boolean(delivery.courier)
+  const courierPayout = delivery ? (delivery.totalCourierFee ?? delivery.courierFee) : 0
+  const applyStatus = (status: string) => {
+    if (failedRunPaidOnDelivered) {
+      setConfirmFailedDelivered(true)
+      return
+    }
+    statusMutation.mutate(status)
+  }
   const readyAround = order.status === 'PREPARING' && order.estimatedReadyAt
     ? new Date(order.estimatedReadyAt).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })
     : null
@@ -191,7 +208,7 @@ export default function AdminOrderDetailPage() {
             <Button
               size="sm"
               disabled={statusMutation.isPending}
-              onClick={() => statusMutation.mutate(pendingStatus)}
+              onClick={() => applyStatus(pendingStatus)}
             >
               {statusMutation.isPending ? t('common.saving') : t('admin.orders.detail.applyStatus')}
             </Button>
@@ -320,6 +337,15 @@ export default function AdminOrderDetailPage() {
                         <Separator className="my-2" />
                         <InfoRow label={t('admin.orders.detail.deliveryFee')} value={formatAmount(delivery.deliveryFee)} />
                         <InfoRow label={t('admin.orders.detail.courierFee')} value={formatAmount(delivery.courierFee)} />
+                        {delivery.attachedTo && (
+                          <InfoRow label={t('admin.orders.detail.travelsWith')} value={delivery.attachedTo.orderNumber} />
+                        )}
+                        {delivery.attachedOrders && delivery.attachedOrders.length > 0 && (
+                          <InfoRow
+                            label={t('admin.orders.detail.attachedOrders')}
+                            value={delivery.attachedOrders.map(attached => `${attached.orderNumber} (+${formatAmount(attached.courierFee)})`).join(', ')}
+                          />
+                        )}
                         {delivery.tipAmount > 0 && (
                           <InfoRow label={t('admin.orders.detail.tip')} value={formatAmount(delivery.tipAmount)} />
                         )}
@@ -340,6 +366,26 @@ export default function AdminOrderDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      {delivery?.goodsRefund && (
+        <div className="grid gap-6 md:grid-cols-2">
+          <GoodsRefundCard deliveryId={delivery.id} refund={delivery.goodsRefund} />
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmFailedDelivered}
+        onOpenChange={setConfirmFailedDelivered}
+        title={t('admin.orders.detail.failedToDelivered.title')}
+        description={t('admin.orders.detail.failedToDelivered.description', {
+          courier: delivery?.courier?.name ?? '',
+          amount: formatAmount(courierPayout),
+        })}
+        confirmLabel={t('admin.orders.detail.failedToDelivered.confirm')}
+        isPending={statusMutation.isPending}
+        error={statusMutation.error instanceof Error ? statusMutation.error.message : null}
+        onConfirm={() => statusMutation.mutate('DELIVERED')}
+      />
 
       <Dialog open={isWindowDialogOpen} onOpenChange={setIsWindowDialogOpen}>
         <DialogContent>

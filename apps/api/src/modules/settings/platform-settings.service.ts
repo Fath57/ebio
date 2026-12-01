@@ -55,6 +55,11 @@ export const EXPORT_HUB_LAT_KEY = 'export_hub_lat'
 export const EXPORT_HUB_LNG_KEY = 'export_hub_lng'
 export const EXPORT_HUB_PHONE_KEY = 'export_hub_phone'
 export const EXPORT_HUB_HOURS_KEY = 'export_hub_hours'
+export const BUYER_WAIT_MINUTES_KEY = 'buyer_wait_minutes'
+export const BUYER_UNREACHABLE_GATE_KEY = 'buyer_unreachable_gate'
+export const ATTACH_RADIUS_M_KEY = 'attach_radius_m'
+export const ATTACH_SUPPLEMENT_KEY = 'attach_supplement'
+export const ATTACH_MAX_ORDERS_KEY = 'attach_max_orders'
 
 /** Exchange rates as read: EUR always present, USD and CAD once downloaded or entered. */
 export type ResolvedExchangeRates = ExchangeRates & { EUR: ExchangeRate }
@@ -223,6 +228,39 @@ export const DEFAULT_ANNOUNCEMENT_OFFERS: BannerOffersInput = {
  * dark makes the opening a decision rather than a deploy.
  */
 export const DEFAULT_FAMILY_WALLET_ENABLED = false
+
+/**
+ * The courier who cannot find the buyer (012): how long they wait after
+ * alerting the buyer, and whether customer-related failures are refused
+ * before the wait is over. The gate stays off until every courier runs an
+ * app that knows the procedure.
+ */
+export interface BuyerUnreachablePolicy {
+  waitMinutes: number
+  gateEnforced: boolean
+}
+
+export const BUYER_WAIT_MINUTES_BOUNDS = { min: 3, max: 15 } as const
+export const DEFAULT_BUYER_UNREACHABLE_POLICY: BuyerUnreachablePolicy = { waitMinutes: 7, gateEnforced: false }
+
+/**
+ * A second order of the same buyer and shop to the same place travels with
+ * the first one while it is not picked up (012). The buyer pays
+ * `supplement` as delivery fee, all of it the courier's. 0 by default: the
+ * trip is the same, the second delivery is offered.
+ */
+export interface OrderAttachmentPolicy {
+  radiusMeters: number
+  supplement: number
+  maxOrders: number
+}
+
+export const ORDER_ATTACHMENT_BOUNDS = {
+  radiusMeters: { min: 30, max: 500 },
+  supplement: { min: 0, max: 1000 },
+  maxOrders: { min: 2, max: 10 },
+} as const
+export const DEFAULT_ORDER_ATTACHMENT_POLICY: OrderAttachmentPolicy = { radiusMeters: 100, supplement: 0, maxOrders: 5 }
 
 /**
  * Terroir export (011) settings. The switch stays off until the agency
@@ -649,6 +687,57 @@ export class PlatformSettingsService {
     await this.set(FAMILY_WALLET_ENABLED_KEY, enabled ? 'true' : 'false')
   }
 
+  async getBuyerUnreachablePolicy(): Promise<BuyerUnreachablePolicy> {
+    const { min, max } = BUYER_WAIT_MINUTES_BOUNDS
+    const gate = await this.get(BUYER_UNREACHABLE_GATE_KEY)
+    return {
+      waitMinutes: await this.getBoundedInt(BUYER_WAIT_MINUTES_KEY, DEFAULT_BUYER_UNREACHABLE_POLICY.waitMinutes, min, max),
+      gateEnforced: gate === null ? DEFAULT_BUYER_UNREACHABLE_POLICY.gateEnforced : gate === 'true',
+    }
+  }
+
+  async setBuyerUnreachablePolicy(policy: BuyerUnreachablePolicy): Promise<void> {
+    const { min, max } = BUYER_WAIT_MINUTES_BOUNDS
+    if (!isIntBetween(policy.waitMinutes, min, max)) {
+      throw new BadRequestException(`L'attente doit être un nombre entier de minutes entre ${min} et ${max}`)
+    }
+    await this.set(BUYER_WAIT_MINUTES_KEY, String(policy.waitMinutes))
+    await this.set(BUYER_UNREACHABLE_GATE_KEY, policy.gateEnforced ? 'true' : 'false')
+  }
+
+  async getOrderAttachmentPolicy(): Promise<OrderAttachmentPolicy> {
+    const bounds = ORDER_ATTACHMENT_BOUNDS
+    const defaults = DEFAULT_ORDER_ATTACHMENT_POLICY
+    return {
+      radiusMeters: await this.getBoundedInt(ATTACH_RADIUS_M_KEY, defaults.radiusMeters, bounds.radiusMeters.min, bounds.radiusMeters.max),
+      supplement: await this.getBoundedInt(ATTACH_SUPPLEMENT_KEY, defaults.supplement, bounds.supplement.min, bounds.supplement.max),
+      maxOrders: await this.getBoundedInt(ATTACH_MAX_ORDERS_KEY, defaults.maxOrders, bounds.maxOrders.min, bounds.maxOrders.max),
+    }
+  }
+
+  async setOrderAttachmentPolicy(policy: OrderAttachmentPolicy): Promise<void> {
+    const bounds = ORDER_ATTACHMENT_BOUNDS
+    if (!isIntBetween(policy.radiusMeters, bounds.radiusMeters.min, bounds.radiusMeters.max)) {
+      throw new BadRequestException(`La distance doit être comprise entre ${bounds.radiusMeters.min} et ${bounds.radiusMeters.max} m`)
+    }
+    if (!isIntBetween(policy.supplement, bounds.supplement.min, bounds.supplement.max)) {
+      throw new BadRequestException(`Le supplément doit être compris entre ${bounds.supplement.min} et ${bounds.supplement.max} FCFA`)
+    }
+    if (!isIntBetween(policy.maxOrders, bounds.maxOrders.min, bounds.maxOrders.max)) {
+      throw new BadRequestException(`Le nombre de commandes par course doit être compris entre ${bounds.maxOrders.min} et ${bounds.maxOrders.max}`)
+    }
+    await this.set(ATTACH_RADIUS_M_KEY, String(policy.radiusMeters))
+    await this.set(ATTACH_SUPPLEMENT_KEY, String(policy.supplement))
+    await this.set(ATTACH_MAX_ORDERS_KEY, String(policy.maxOrders))
+  }
+
+  /** An integer setting, its default when unset or out of bounds. */
+  private async getBoundedInt(key: string, fallback: number, min: number, max: number): Promise<number> {
+    const raw = await this.get(key)
+    const value = raw === null ? Number.NaN : Number(raw)
+    return isIntBetween(value, min, max) ? value : fallback
+  }
+
   /** Is the terroir space open to buyers abroad? */
   async getTerroirExportEnabled(): Promise<boolean> {
     const raw = await this.get(TERROIR_EXPORT_ENABLED_KEY)
@@ -1021,4 +1110,8 @@ export class PlatformSettingsService {
     )
     this.invalidateCache()
   }
+}
+
+function isIntBetween(value: number, min: number, max: number): boolean {
+  return Number.isInteger(value) && value >= min && value <= max
 }

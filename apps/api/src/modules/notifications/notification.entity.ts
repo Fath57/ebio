@@ -86,6 +86,12 @@ export enum NotificationType {
   EXPORT_PRODUCT_REVIEWED = 'EXPORT_PRODUCT_REVIEWED',
   /** A departure reached 80 % of its capacity; told to the team. */
   EXPORT_DEPARTURE_FILL = 'EXPORT_DEPARTURE_FILL',
+  /** The courier is at the door and cannot find the buyer: wait started (012). */
+  COURIER_WAITING = 'COURIER_WAITING',
+  /** An order of the same buyer joined a run (courier and shop). */
+  DELIVERY_ORDER_ATTACHED = 'DELIVERY_ORDER_ATTACHED',
+  /** A cash parcel comes back to the shop, which owes the goods to the courier. */
+  PARCEL_RETURN_PENDING = 'PARCEL_RETURN_PENDING',
 }
 
 export enum NotificationChannel {

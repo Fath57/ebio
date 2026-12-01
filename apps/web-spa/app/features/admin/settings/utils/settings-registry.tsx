@@ -22,12 +22,14 @@ import {
   MessageSquareText,
   Package,
   PackageCheck,
+  PackagePlus,
   Percent,
   Route,
   Smartphone,
   Store,
   Truck,
   Users,
+  UserX,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -41,6 +43,7 @@ import { TerroirExportSetting, TerroirExportSummary } from '../components/terroi
 import { AssistantIdentity } from '../forms/assistant-identity'
 import { AssistantToggle } from '../forms/assistant-toggle'
 import { BannerOffersForm } from '../forms/banner-offers-form'
+import { BuyerUnreachableForm } from '../forms/buyer-unreachable-form'
 import { CashLimitForm } from '../forms/cash-limit-form'
 import { CommissionForm } from '../forms/commission-form'
 import { DeliveryCommissionForm } from '../forms/delivery-commission-form'
@@ -49,10 +52,11 @@ import { EscrowReleaseForm } from '../forms/escrow-release-form'
 import { ExchangeRatesForm } from '../forms/exchange-rates-form'
 import { NewProductSettingsForm } from '../forms/new-product-settings-form'
 import { OfferTimeoutForm } from '../forms/offer-timeout-form'
+import { OrderAttachmentForm } from '../forms/order-attachment-form'
 import { PickupPolicyForm } from '../forms/pickup-policy-form'
 import { ProductReviewTimingForm } from '../forms/product-review-timing-form'
 import { ReferralRewardsForm } from '../forms/referral-rewards-form'
-import { DEFAULT_PICKUP_POLICY } from './use-admin-settings'
+import { DEFAULT_BUYER_UNREACHABLE, DEFAULT_ORDER_ATTACHMENT, DEFAULT_PICKUP_POLICY } from './use-admin-settings'
 
 export const SETTINGS_SECTION_IDS = ['argent', 'paiements', 'livraison', 'catalogue', 'vitrine', 'applications'] as const
 export type SettingsSectionId = typeof SETTINGS_SECTION_IDS[number]
@@ -487,6 +491,57 @@ export const SETTINGS_REGISTRY: readonly SettingDefinition[] = [
           isPending={state.pickupPolicy.isPending}
         />
         <SettingFeedback feedback={state.pickupPolicy.feedback} i18nPrefix="admin.settings.pickupPolicy" />
+      </div>
+    )),
+  },
+
+  {
+    id: 'client-introuvable',
+    section: 'livraison',
+    titleKey: 'admin.settings.buyerUnreachable.title',
+    descriptionKey: 'admin.settings.buyerUnreachable.description',
+    keywords: ['client', 'introuvable', 'injoignable', 'absent', 'adresse', 'attente', 'minuteur', 'échec', 'livreur', 'appel'],
+    icon: UserX,
+    adminOnly: true,
+    summary: (state, t) => {
+      if (!state.settings)
+        return null
+      const policy = state.settings.buyerUnreachablePolicy ?? DEFAULT_BUYER_UNREACHABLE
+      return t(policy.gateEnforced ? 'admin.settings.summary.buyerUnreachableEnforced' : 'admin.settings.summary.buyerUnreachable', { minutes: policy.waitMinutes })
+    },
+    render: state => whenSettingsLoaded(state, () => (
+      <div className="space-y-4">
+        <BuyerUnreachableForm
+          policy={state.settings?.buyerUnreachablePolicy ?? DEFAULT_BUYER_UNREACHABLE}
+          onSubmit={state.buyerUnreachable.save}
+          isPending={state.buyerUnreachable.isPending}
+        />
+        <SettingFeedback feedback={state.buyerUnreachable.feedback} i18nPrefix="admin.settings.buyerUnreachable" />
+      </div>
+    )),
+  },
+  {
+    id: 'commandes-rattachees',
+    section: 'livraison',
+    titleKey: 'admin.settings.orderAttachment.title',
+    descriptionKey: 'admin.settings.orderAttachment.description',
+    keywords: ['rattachée', 'deuxième commande', 'même adresse', 'même client', 'supplément', 'trajet', 'regrouper', 'livraison réduite'],
+    icon: PackagePlus,
+    adminOnly: true,
+    summary: (state, t) => {
+      if (!state.settings)
+        return null
+      const policy = state.settings.orderAttachmentPolicy ?? DEFAULT_ORDER_ATTACHMENT
+      return t('admin.settings.summary.orderAttachment', { supplement: policy.supplement.toLocaleString('fr-FR'), radius: policy.radiusMeters })
+    },
+    render: state => whenSettingsLoaded(state, () => (
+      <div className="space-y-4">
+        <OrderAttachmentForm
+          policy={state.settings?.orderAttachmentPolicy ?? DEFAULT_ORDER_ATTACHMENT}
+          onSubmit={state.orderAttachment.save}
+          isPending={state.orderAttachment.isPending}
+        />
+        <SettingFeedback feedback={state.orderAttachment.feedback} i18nPrefix="admin.settings.orderAttachment" />
       </div>
     )),
   },

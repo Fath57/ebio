@@ -7,7 +7,7 @@ import { CaslAbilityFactory } from '../auth/casl/casl-ability.factory'
 import { SingleInstance } from '../db/cron-lock'
 import { EmailService } from '../email/email.service'
 
-export type InboxQueueKey = 'productReviews' | 'bannerRequests' | 'supplierValidations' | 'courierApplications' | 'withdrawals' | 'disputes'
+export type InboxQueueKey = 'productReviews' | 'bannerRequests' | 'supplierValidations' | 'courierApplications' | 'withdrawals' | 'disputes' | 'deliveryIncidents'
 
 export interface InboxQueue {
   key: InboxQueueKey
@@ -30,6 +30,9 @@ const QUEUES: QueueDefinition[] = [
   { key: 'courierApplications', subject: 'CourierProfile', sql: `SELECT COUNT(*)::int AS n FROM courier_profiles WHERE validation_status = 'PENDING'`, label: 'Candidatures livreur', path: '/admin/livreurs' },
   { key: 'withdrawals', subject: 'Withdrawal', sql: `SELECT COUNT(*)::int AS n FROM withdrawal_requests WHERE status = 'PENDING'`, label: 'Reversements à payer', path: '/admin/reversements' },
   { key: 'disputes', subject: 'Order', sql: `SELECT COUNT(*)::int AS n FROM disputes WHERE status = 'OPEN'`, label: 'Litiges ouverts', path: '/admin/commandes' },
+  // 012: a run closed « client injoignable » whose order is still open (re-delivery
+  // or refund to decide), or a returned cash parcel the shop disputes.
+  { key: 'deliveryIncidents', subject: 'Order', sql: `SELECT COUNT(*)::int AS n FROM deliveries d JOIN orders o ON o.id = d.order_id WHERE (d.fail_reason = 'CUSTOMER_UNREACHABLE' AND o.status NOT IN ('DELIVERED', 'CANCELLED')) OR d.goods_refund_status = 'DISPUTED'`, label: 'Colis non remis à suivre', path: '/admin/livraisons?statut=FAILED' },
 ]
 
 /**

@@ -1,4 +1,6 @@
 import type { LoggedInBetterAuthSession } from '../../config/better-auth.config'
+import type { DeliveryAudience } from './deliveries.mapper'
+import type { Delivery } from './entities/delivery.entity'
 import { TypedBody } from '@lonestone/nzoth/server'
 import { Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common'
 import { z } from 'zod'
@@ -9,6 +11,7 @@ import { Session } from '../auth/auth.decorator'
 import { AuthGuard } from '../auth/auth.guard'
 import {
   completeDeliverySchema,
+  disputeParcelReturnSchema,
   failDeliverySchema,
   rateCourierSchema,
   tipCourierSchema,
@@ -49,7 +52,8 @@ export class DeliveriesController {
     for (const delivery of deliveries) {
       const events = await this.deliveriesService.getEvents(delivery.id)
       const rating = await this.feedbackService.findRating(delivery.id)
-      responses.push(DeliveriesMapper.toResponse(delivery, 'courier', events, rating))
+      const group = await this.deliveriesService.getGroupView(delivery)
+      responses.push(DeliveriesMapper.toResponse(delivery, 'courier', events, rating, null, group))
     }
     return responses
   }
@@ -62,10 +66,7 @@ export class DeliveriesController {
     @Param('orderId') orderId: string,
   ) {
     const { delivery, audience } = await this.deliveriesService.getByOrderForRequester(orderId, session.user.id)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    const rating = await this.feedbackService.findRating(delivery.id)
-    const run = await this.deliveriesService.runSummaryFor(delivery)
-    return DeliveriesMapper.toResponse(delivery, audience, events, rating, run)
+    return this.respond(delivery, audience, true)
   }
 
   @Get(':id')
@@ -76,10 +77,7 @@ export class DeliveriesController {
     @Param('id') id: string,
   ) {
     const { delivery, audience } = await this.deliveriesService.getForRequester(id, session.user.id)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    const rating = await this.feedbackService.findRating(delivery.id)
-    const run = await this.deliveriesService.runSummaryFor(delivery)
-    return DeliveriesMapper.toResponse(delivery, audience, events, rating, run)
+    return this.respond(delivery, audience, true)
   }
 
   @Post(':id/accept')
@@ -90,8 +88,7 @@ export class DeliveriesController {
     @Param('id') id: string,
   ) {
     const delivery = await this.deliveriesService.accept(id, session.user.id)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    return DeliveriesMapper.toResponse(delivery, 'courier', events)
+    return this.respond(delivery, 'courier')
   }
 
   /** Targeted offer refused: the next ranked courier is asked right away. */
@@ -117,8 +114,7 @@ export class DeliveriesController {
     // `collect` falls back on the former pickup for a lone delivery, and holds
     // the run mechanics for the others.
     const delivery = await this.deliveriesService.collect(id, session.user.id, body.occurredAt)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    return DeliveriesMapper.toResponse(delivery, 'courier', events)
+    return this.respond(delivery, 'courier')
   }
 
   @Post(':id/start')
@@ -130,8 +126,7 @@ export class DeliveriesController {
     @TypedBody(transitionSchema) body: z.infer<typeof transitionSchema>,
   ) {
     const delivery = await this.deliveriesService.start(id, session.user.id, body.occurredAt)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    return DeliveriesMapper.toResponse(delivery, 'courier', events)
+    return this.respond(delivery, 'courier')
   }
 
   @Post(':id/complete')
@@ -143,8 +138,7 @@ export class DeliveriesController {
     @TypedBody(completeDeliverySchema) body: z.infer<typeof completeDeliverySchema>,
   ) {
     const delivery = await this.deliveriesService.complete(id, session.user.id, body)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    return DeliveriesMapper.toResponse(delivery, 'courier', events)
+    return this.respond(delivery, 'courier')
   }
 
   @Post(':id/fail')
@@ -156,8 +150,69 @@ export class DeliveriesController {
     @TypedBody(failDeliverySchema) body: z.infer<typeof failDeliverySchema>,
   ) {
     const delivery = await this.deliveriesService.fail(id, session.user.id, body)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    return DeliveriesMapper.toResponse(delivery, 'courier', events)
+    return this.respond(delivery, 'courier')
+  }
+
+  /** Buyer-unreachable procedure (012): the call is journaled even when it fails. */
+  @Post(':id/call-attempt')
+  @UseGuards(CaslGuard)
+  @CanUpdate('Delivery')
+  async callAttempt(
+    @Session() session: LoggedInBetterAuthSession,
+    @Param('id') id: string,
+    @TypedBody(transitionSchema) body: z.infer<typeof transitionSchema>,
+  ) {
+    const delivery = await this.deliveriesService.recordCallAttempt(id, session.user.id, body.occurredAt)
+    return this.respond(delivery, 'courier')
+  }
+
+  /** « Client introuvable »: the buyer is alerted and the wait starts. */
+  @Post(':id/buyer-unreachable')
+  @UseGuards(CaslGuard)
+  @CanUpdate('Delivery')
+  async buyerUnreachable(
+    @Session() session: LoggedInBetterAuthSession,
+    @Param('id') id: string,
+    @TypedBody(transitionSchema) body: z.infer<typeof transitionSchema>,
+  ) {
+    const delivery = await this.deliveriesService.startBuyerWait(id, session.user.id, body.occurredAt)
+    return this.respond(delivery, 'courier')
+  }
+
+  /** End of the wait: closed as unreachable, the courier is paid. */
+  @Post(':id/close-unreachable')
+  @UseGuards(CaslGuard)
+  @CanUpdate('Delivery')
+  async closeUnreachable(
+    @Session() session: LoggedInBetterAuthSession,
+    @Param('id') id: string,
+  ) {
+    const delivery = await this.deliveriesService.closeUnreachable(id, session.user.id)
+    return this.respond(delivery, 'courier')
+  }
+
+  /** The shop got the parcel back: the goods advanced by the courier go back to them. */
+  @Post(':id/parcel-returned')
+  @UseGuards(CaslGuard)
+  @CanUpdate('Delivery')
+  async parcelReturned(
+    @Session() session: LoggedInBetterAuthSession,
+    @Param('id') id: string,
+  ) {
+    const delivery = await this.deliveriesService.confirmParcelReturned(id, session.user.id)
+    return this.respond(delivery, 'supplier')
+  }
+
+  @Post(':id/parcel-dispute')
+  @UseGuards(CaslGuard)
+  @CanUpdate('Delivery')
+  async parcelDispute(
+    @Session() session: LoggedInBetterAuthSession,
+    @Param('id') id: string,
+    @TypedBody(disputeParcelReturnSchema) body: z.infer<typeof disputeParcelReturnSchema>,
+  ) {
+    const delivery = await this.deliveriesService.disputeParcelReturn(id, session.user.id, body.comment)
+    return this.respond(delivery, 'supplier')
   }
 
   @Post(':id/rebroadcast')
@@ -168,8 +223,7 @@ export class DeliveriesController {
     @Param('id') id: string,
   ) {
     const delivery = await this.deliveriesService.rebroadcast(id, session.user.id)
-    const events = await this.deliveriesService.getEvents(delivery.id)
-    return DeliveriesMapper.toResponse(delivery, 'supplier', events)
+    return this.respond(delivery, 'supplier')
   }
 
   /** Buyer feedback: rating of the courier once the run is delivered. */
@@ -195,5 +249,17 @@ export class DeliveriesController {
     @TypedBody(tipCourierSchema) body: z.infer<typeof tipCourierSchema>,
   ) {
     return this.feedbackService.tip(id, session.user.id, body)
+  }
+
+  /** Events, the travelling group, and for detail reads the rating and the run. */
+  private async respond(delivery: Delivery, audience: DeliveryAudience, detailed = false) {
+    const events = await this.deliveriesService.getEvents(delivery.id)
+    const group = await this.deliveriesService.getGroupView(delivery)
+    if (!detailed) {
+      return DeliveriesMapper.toResponse(delivery, audience, events, null, null, group)
+    }
+    const rating = await this.feedbackService.findRating(delivery.id)
+    const run = await this.deliveriesService.runSummaryFor(delivery)
+    return DeliveriesMapper.toResponse(delivery, audience, events, rating, run, group)
   }
 }

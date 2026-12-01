@@ -9,7 +9,7 @@
 **Rationale**:
 - Les tournées (`delivery_runs`, 006) sont dormantes : `createRunForCheckout` (deliveries.service.ts:306) n'est appelée par aucun code de production, un panier ne contient qu'une boutique (`assertSingleShop`, checkout.service.ts:158), et une tournée est liée à **un** passage en caisse (`delivery_runs.checkout_id`). Y greffer une commande d'un autre panier casserait cet invariant.
 - L'app Livreur n'a aucun écran de tournée (seul l'acheteur appelle `/api/runs`). Un lien entre livraisons réutilise l'écran de course existant.
-- Le règlement par livraison (`settleCourierWallet`) marche tel quel : la livraison rattachée porte `deliveryFee = courierFee = supplément` (150), sans commission eBio ; le livreur touche 540 + 150 sans code nouveau de règlement. Le versement boutique (`supplierShare`, payments/supplier-share.ts:30) retire déjà `order.deliveryFee` quand une course livrée existe.
+- Le règlement par livraison (`settleCourierWallet`) marche tel quel : la livraison rattachée porte `deliveryFee = courierFee = supplément` (0 par défaut, réglable), sans commission eBio ; le livreur touche 540 (+ le supplément s’il y en a un) sans code nouveau de règlement. Le versement boutique (`supplierShare`, payments/supplier-share.ts:30) retire déjà `order.deliveryFee` quand une course livrée existe.
 
 **Alternatives considered**:
 - Réveiller les tournées et y ajouter une commande : invariant « une tournée = un panier » à casser, dispatch de tournée (`isRunReady` attend `shopCount` livraisons) à revoir, écran livreur à créer. Plus lourd, sans gain en v1 (même boutique).
@@ -25,11 +25,11 @@
 
 ## §3 Prix et argent d'une commande rattachée
 
-**Decision**: frais de livraison de la commande = `attach_supplement` (150). `deliveryReason = 'ATTACHED'` dans `CheckoutPreviewResponse`, avec `attachment { orderNumber, supplement, normalFee }` pour le message du panier. La `Delivery` rattachée snapshotte `deliveryFee = courierFee = 150` (taux de commission ignoré).
+**Decision**: frais de livraison de la commande = `attach_supplement` (0 par défaut). `deliveryReason` garde le motif du tarif (les apps publiées liraient un motif inconnu comme « position à choisir ») ; `attachment { orderNumber, supplement, normalFee }` pour le message du panier. La `Delivery` rattachée snapshotte `deliveryFee = courierFee = supplément` (taux de commission ignoré).
 
-**Rationale**: Q2 de la spec (le client finance le supplément, aucun coût eBio). Égalité fee = courierFee : `settleCourierWallet` crédite 150 en ligne, et en espèces débite `fee - courierFee = 0` (rien), le livreur gardant les 150 encaissés.
+**Rationale**: Q2 de la spec (le client finance le supplément, aucun coût eBio). Égalité fee = courierFee : `settleCourierWallet` crédite le supplément en ligne (rien à 0), et en espèces débite `fee - courierFee = 0` (rien), le livreur gardant le supplément encaissé.
 
-**Détachement** (seconde pas prête au retrait de la principale, ou principale annulée) : la livraison devient autonome et reçoit un vrai tarif (`pricing.quote`) ; la différence avec les 150 payés est portée par eBio via le mécanisme de livraison sponsorisée existant (`deliverySponsor = 'PLATFORM'`, compte `MARKETING`), généralisé à une prise en charge partielle (`sponsoredDeliveryFee = tarif - 150`). Le client ne paie rien de plus (FR-017).
+**Détachement** (seconde pas prête au retrait de la principale, ou principale annulée) : la livraison devient autonome et reçoit un vrai tarif (`pricing.quote`) ; la différence avec le supplément payé est portée par eBio via le mécanisme de livraison sponsorisée existant (`deliverySponsor = 'PLATFORM'`, compte `MARKETING`), généralisé à une prise en charge partielle (`sponsoredDeliveryFee = tarif - supplément`). Le client ne paie rien de plus (FR-017).
 
 ## §4 Procédure « client introuvable »
 
@@ -66,7 +66,7 @@ Clés `platform_settings` sur le patron de `cash_on_delivery_max_amount` (platfo
 | `buyer_wait_minutes` | 7 | 3 à 15 |
 | `buyer_unreachable_gate` | false | booléen |
 | `attach_radius_m` | 100 | 30 à 500 |
-| `attach_supplement` | 150 | 0 à 1 000 FCFA |
+| `attach_supplement` | 0 | 0 à 1 000 FCFA |
 | `attach_max_orders` | 5 | 2 à 10 |
 
 `buyerWaitMinutes` exposé dans `GET /settings/public` pour l'app Livreur.

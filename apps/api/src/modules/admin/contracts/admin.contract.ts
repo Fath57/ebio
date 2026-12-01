@@ -318,6 +318,32 @@ export const courierPickupPolicySchema = z.object({
   description: 'Time a courier has to pick a run up before it is offered again, and when they are reminded',
 })
 export type CourierPickupPolicyInput = z.infer<typeof courierPickupPolicySchema>
+
+/** The courier who cannot find the buyer (012): the wait, and whether it is enforced. */
+export const buyerUnreachablePolicySchema = z.object({
+  /** Minutes the courier waits after alerting the buyer. */
+  waitMinutes: z.number().int().min(3).max(15),
+  /** Refuse « client absent » and « adresse introuvable » before the wait is over. */
+  gateEnforced: z.boolean(),
+}).meta({
+  title: 'BuyerUnreachablePolicy',
+  description: 'Wait of the courier who cannot find the buyer, and whether customer-related failures need it first',
+})
+export type BuyerUnreachablePolicyInput = z.infer<typeof buyerUnreachablePolicySchema>
+
+/** A second order of the same buyer and shop travelling with the first (012). */
+export const orderAttachmentPolicySchema = z.object({
+  /** Distance between the two drop-off points, in metres. */
+  radiusMeters: z.number().int().min(30).max(500),
+  /** Delivery fee of the attached order, all of it the courier's (FCFA). */
+  supplement: z.number().int().min(0).max(1000),
+  /** Orders per trip, the first one included. */
+  maxOrders: z.number().int().min(2).max(10),
+}).meta({
+  title: 'OrderAttachmentPolicy',
+  description: 'When a new order travels with an earlier one, and what its delivery costs',
+})
+export type OrderAttachmentPolicyInput = z.infer<typeof orderAttachmentPolicySchema>
 export type SupplierCommissionRateInput = z.infer<typeof supplierCommissionRateSchema>
 export type SupplierEscrowReleaseInput = z.infer<typeof supplierEscrowReleaseSchema>
 export type CommissionSummary = z.infer<typeof commissionSummarySchema>

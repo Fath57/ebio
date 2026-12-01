@@ -1,3 +1,4 @@
+import type { GoodsRefundInfo } from './parcel-return-card'
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs'
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -19,6 +20,7 @@ import { ScreenHeader } from '../../common/components/screen-header'
 import { askPrepMinutes } from '../utils/prep-minutes'
 import { EXPORT_STATUS_LABELS, readOrderError } from '../utils/terroir-export'
 import { ExportCollectNotice, ExportOrderBadge } from './export-order-badge'
+import { ParcelReturnCard } from './parcel-return-card'
 
 interface OrderItem {
   productName: string
@@ -517,6 +519,11 @@ interface CourseInfo {
   failReason: string | null
   failComment: string | null
   events: Array<{ type: string, occurredAt: string }>
+  /** Goods owed back to the courier for a returned cash parcel (012). */
+  goodsRefund?: GoodsRefundInfo | null
+  /** This order leaves with an earlier one of the same buyer (012). */
+  attachedTo?: { deliveryId: string, orderNumber: string } | null
+  attachedOrders?: Array<{ orderNumber: string }>
 }
 
 const COURSE_STATUS_LABELS: Record<string, string> = {
@@ -534,6 +541,7 @@ const COURSE_FAIL_LABELS: Record<string, string> = {
   ADDRESS_NOT_FOUND: 'Adresse introuvable',
   CUSTOMER_REFUSED: 'Refus du client',
   OTHER: 'Autre motif',
+  CUSTOMER_UNREACHABLE: 'Client injoignable malgré l’appel et l’attente',
 }
 
 /** Delivery tracking block for the supplier: assigned courier and progress. */
@@ -563,6 +571,8 @@ function CourseSection({ orderId, refreshToken }: { orderId: string, refreshToke
   }
 
   const isFailed = course.status === 'FAILED'
+  const travelsWith = course.attachedTo?.orderNumber
+    ?? (course.attachedOrders && course.attachedOrders.length > 0 ? course.attachedOrders.map(order => order.orderNumber).join(', ') : null)
 
   return (
     <>
@@ -583,7 +593,20 @@ function CourseSection({ orderId, refreshToken }: { orderId: string, refreshToke
             semantic={semantic}
           />
         )}
+        {travelsWith && (
+          <InfoRow label="Part avec" value={`la commande ${travelsWith} (même client)`} semantic={semantic} />
+        )}
       </View>
+      {course.goodsRefund
+        ? (
+            <ParcelReturnCard
+              deliveryId={course.id}
+              courierName={course.courier?.name ?? null}
+              refund={course.goodsRefund}
+              onChanged={load}
+            />
+          )
+        : null}
     </>
   )
 }

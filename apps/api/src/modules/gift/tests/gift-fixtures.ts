@@ -14,6 +14,8 @@ export interface GiftDeliveryFixture {
   buyerId: string
   courierId: string
   courierUserId: string
+  /** The shop owner, who confirms a returned parcel (012). */
+  shopUserId: string
   otherCourierUserId: string
   checkoutId: string
   orderIds: string[]
@@ -158,6 +160,7 @@ export async function seedDeliveryInTransit(em: EntityManager, options: SeedOpti
     buyerId: buyer.id,
     courierId,
     courierUserId: courierUser.id,
+    shopUserId: shopUser.id,
     otherCourierUserId: otherCourierUser.id,
     checkoutId: checkout.id,
     orderIds,

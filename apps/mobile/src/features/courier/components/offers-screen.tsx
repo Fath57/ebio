@@ -352,6 +352,9 @@ function OfferCard({ offer, busy, locked, onAccept, onDecline }: OfferCardProps)
   const km = totalKm(offer)
   const items = offer.items ?? []
   const disabled = busy || locked
+  // Orders of the same buyer travel with this run (012): one trip, each one pays.
+  const attachedCount = offer.attachedOrdersCount ?? 0
+  const earning = offer.totalCourierFee ?? offer.courierFee ?? 0
 
   const cardStyle = targeted
     ? [styles.card, styles.targetedCard, { backgroundColor: isDark ? colors.green[900] : colors.green[50] }]
@@ -381,10 +384,17 @@ function OfferCard({ offer, busy, locked, onAccept, onDecline }: OfferCardProps)
           <Text style={[styles.heroLabel, { color: semantic.textSecondary }]}>Vous gagnez</Text>
           <Text
             style={[styles.earning, { color: semantic.textPrimaryColor }]}
-            accessibilityLabel={`Vous gagnez ${formatAmount(offer.courierFee ?? 0)}`}
+            accessibilityLabel={`Vous gagnez ${formatAmount(earning)}`}
           >
-            {formatAmount(offer.courierFee ?? 0)}
+            {formatAmount(earning)}
           </Text>
+          {attachedCount > 0
+            ? (
+                <Text style={[styles.heroLabel, { color: semantic.textPrimaryColor }]}>
+                  {`${attachedCount + 1} commandes du même client, un seul trajet`}
+                </Text>
+              )
+            : null}
         </View>
         {km !== null
           ? (

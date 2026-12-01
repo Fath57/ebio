@@ -204,9 +204,11 @@ describe('passage en caisse dans une devise d\'affichage (e2e)', () => {
 
     const inFcfa = await checkouts.create(fixture.buyerId, cart(fixture, { paymentMethod: 'WALLET' }))
     // The same basket twice in two minutes is refused as a double tap; another
-    // basket would change the amount. The first order is aged instead.
+    // basket would change the amount. The first order is aged instead, and
+    // delivered: still open, the second cart would travel with it at a
+    // reduced delivery fee (012), another amount again.
     await db.execute(
-      `UPDATE orders SET "createdAt" = NOW() - interval '5 minutes' WHERE checkout_id = ?`,
+      `UPDATE orders SET "createdAt" = NOW() - interval '5 minutes', status = 'DELIVERED' WHERE checkout_id = ?`,
       [inFcfa.checkoutId],
     )
     const inDollars = await checkouts.create(fixture.buyerId, cart(fixture, { paymentMethod: 'WALLET', displayCurrency: 'USD' }))

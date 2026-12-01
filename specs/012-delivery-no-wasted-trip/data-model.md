@@ -45,19 +45,18 @@ fail CUSTOMER_REFUSED | OTHER ─────────► FAILED (inchangé)
 | `DeliveryEventType` (+ CHECK) | `CALL_ATTEMPTED`, `BUYER_ALERTED`, `UNREACHABLE_CLOSED`, `ATTACHED`, `DETACHED`, `GOODS_REFUND_CONFIRMED`, `GOODS_REFUND_DISPUTED` |
 | `WalletTransactionType` (+ CHECK) | `COURIER_GOODS_REFUND`, `DELIVERY_UNREACHABLE_COST` |
 | `NotificationType` (+ CHECK) | `COURIER_WAITING`, `DELIVERY_ORDER_ATTACHED`, `PARCEL_RETURN_PENDING` |
-| `deliveryReasonEnum` (contrat) | `ATTACHED` |
 
 ## `platform_settings` (clés)
 
-`buyer_wait_minutes` (7), `buyer_unreachable_gate` (false), `attach_radius_m` (100), `attach_supplement` (150), `attach_max_orders` (5). Voir research §7.
+`buyer_wait_minutes` (7), `buyer_unreachable_gate` (false), `attach_radius_m` (100), `attach_supplement` (0), `attach_max_orders` (5). Voir research §7.
 
 ## Mouvements d'argent
 
 | Cas | Livreur | Boutique | eBio |
 |---|---|---|---|
-| Commande rattachée livrée (en ligne) | +150 `DELIVERY_EARNING` | vente sans les 150 | 0 |
-| Commande rattachée livrée (espèces) | garde 150 encaissés, débit 0 | commission habituelle | 0 |
+| Commande rattachée livrée (en ligne) | +supplément (0 par défaut) | vente sans frais de livraison | 0 |
+| Commande rattachée livrée (espèces) | garde le supplément encaissé, débit 0 | commission habituelle | 0 |
 | Client injoignable, en ligne | +`courierFee` `DELIVERY_EARNING` | rien (vente non versée) | part habituelle |
 | Client injoignable, espèces | +`courierFee` `DELIVERY_EARNING` | rien | −`courierFee` `DELIVERY_UNREACHABLE_COST` (compte `DELIVERY_COMMISSION`) |
 | Colis rendu, espèces | +`goods_refund_amount` `COURIER_GOODS_REFUND` | −même montant (solde négatif permis) | 0 |
-| Détachement | `courierFee` du vrai tarif | inchangé | −(tarif − 150) `PLATFORM_MARKETING` |
+| Détachement | `courierFee` du vrai tarif | inchangé | −(tarif − supplément) `PLATFORM_MARKETING` |

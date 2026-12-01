@@ -55,6 +55,11 @@ export interface OrderPreview {
    */
   closedShop: { shopName: string, opensAt: string | null } | null
   /**
+   * The earlier order of the same shop, to the same place, this cart
+   * travels with: one trip, `deliveryFee` is the reduced fee (012).
+   */
+  attachment: { orderNumber: string, supplement: number, normalFee: number } | null
+  /**
    * Name of a shop that cannot be paid in cash right now (its eBio debt is
    * past the limit), or `null`. Online and wallet stay open.
    */
@@ -159,6 +164,7 @@ function parsePreview(data: Record<string, unknown>): OrderPreview {
     deliveryDistanceKm: typeof data.deliveryDistanceKm === 'number' ? data.deliveryDistanceKm : null,
     deliveryRunCount: Array.isArray(data.runs) ? data.runs.length : 1,
     closedShop: parseClosedShop(data.closedShop),
+    attachment: parseAttachment(data.attachment),
     cashBlockedShop: typeof data.cashBlockedShop === 'string' ? data.cashBlockedShop : null,
     total: readNumber(data.total),
     display: parseDisplay(data.display),
@@ -187,6 +193,21 @@ function parseDisplay(raw: unknown): OrderPreviewDisplay | null {
     itemsTotal: readNumber(data.itemsTotal),
     deliveryFee: readNumber(data.deliveryFee),
     discount: readNumber(data.discount),
+  }
+}
+
+function parseAttachment(raw: unknown): OrderPreview['attachment'] {
+  if (!raw || typeof raw !== 'object') {
+    return null
+  }
+  const data = raw as Record<string, unknown>
+  if (typeof data.orderNumber !== 'string') {
+    return null
+  }
+  return {
+    orderNumber: data.orderNumber,
+    supplement: readNumber(data.supplement),
+    normalFee: readNumber(data.normalFee),
   }
 }
 

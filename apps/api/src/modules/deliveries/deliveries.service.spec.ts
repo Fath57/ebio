@@ -2,10 +2,11 @@ import { BadRequestException, ConflictException, ForbiddenException, GoneExcepti
 import { OrderStatus } from '../orders/entities/order.entity'
 import { ValidationStatus } from '../suppliers/supplier.entity'
 import { DeliveriesService } from './deliveries.service'
-import { DeliveryStatus, DispatchPhase } from './entities/delivery.entity'
+import { DeliveryFailReason, DeliveryStatus, DispatchPhase, GoodsRefundStatus } from './entities/delivery.entity'
 
 interface MockEm {
   findOne: ReturnType<typeof vi.fn>
+  count: ReturnType<typeof vi.fn>
   findOneOrFail: ReturnType<typeof vi.fn>
   find: ReturnType<typeof vi.fn>
   create: ReturnType<typeof vi.fn>
@@ -17,6 +18,7 @@ function buildService() {
   const execute = vi.fn().mockResolvedValue([])
   const em: MockEm = {
     findOne: vi.fn(),
+    count: vi.fn().mockResolvedValue(0),
     findOneOrFail: vi.fn(),
     find: vi.fn().mockResolvedValue([]),
     create: vi.fn((_entity: unknown, data: Record<string, unknown>) => ({ ...data })),
@@ -38,7 +40,11 @@ function buildService() {
     credit: vi.fn().mockResolvedValue(0),
     debit: vi.fn().mockResolvedValue(0),
   }
-  const settings = { getDeliveryCommissionRate: vi.fn().mockResolvedValue(0.1), getCourierMaxDebt: vi.fn().mockResolvedValue(0) }
+  const settings = {
+    getDeliveryCommissionRate: vi.fn().mockResolvedValue(0.1),
+    getCourierMaxDebt: vi.fn().mockResolvedValue(0),
+    getBuyerUnreachablePolicy: vi.fn().mockResolvedValue({ waitMinutes: 7, gateEnforced: false }),
+  }
   // Re-pricing a run that lost a shop.
   const pricing = { quoteRun: vi.fn().mockResolvedValue({ fee: 0, distanceKm: null, reason: 'FLAT' }) }
   // Deliveries to a relative; none in these cases.
@@ -429,6 +435,188 @@ describe('deliveriesService', () => {
       expect(delivery.status).toBe(DeliveryStatus.ACCEPTED)
       expect(delivery.pickupWarnedAt).toBeNull()
       expect(notifications.send.mock.calls[0][0].type).toBe('DELIVERY_WINDOW_CHANGED')
+    })
+  })
+
+  describe('buyer unreachable procedure (012)', () => {
+    const past = () => new Date(Date.now() - 60_000)
+    const future = () => new Date(Date.now() + 5 * 60_000)
+
+    it('journals a call attempt on an active run', async () => {
+      const { service, em } = buildService()
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.IN_TRANSIT))
+      await service.recordCallAttempt('delivery-1', 'user-1')
+      expect(em.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'CALL_ATTEMPTED' }))
+    })
+
+    it('refuses a call attempt on a finished run', async () => {
+      const { service, em } = buildService()
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.DELIVERED))
+      await expect(service.recordCallAttempt('delivery-1', 'user-1')).rejects.toBeInstanceOf(BadRequestException)
+    })
+
+    it('refuses to alert the buyer before any call', async () => {
+      const { service, em } = buildService()
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.IN_TRANSIT))
+      em.count.mockResolvedValueOnce(0)
+      await expect(service.startBuyerWait('delivery-1', 'user-1')).rejects.toBeInstanceOf(UnprocessableEntityException)
+    })
+
+    it('alerts the buyer by push, in-app and SMS and starts the configured wait', async () => {
+      const { service, em, notifications, settings } = buildService()
+      settings.getBuyerUnreachablePolicy.mockResolvedValue({ waitMinutes: 5, gateEnforced: false })
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT, {
+        courier: { id: 'courier-1', user: { id: 'user-1' }, fullName: 'Regis', phone: '+2290100000000' },
+      }) as Record<string, unknown>
+      em.findOne.mockResolvedValueOnce(delivery)
+      em.count.mockResolvedValueOnce(1)
+      await service.startBuyerWait('delivery-1', 'user-1')
+      const alertedAt = delivery.buyerAlertedAt as Date
+      const waitEndsAt = delivery.waitEndsAt as Date
+      expect(waitEndsAt.getTime() - alertedAt.getTime()).toBe(5 * 60_000)
+      expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'COURIER_WAITING',
+        channels: ['PUSH', 'IN_APP', 'SMS'],
+      }))
+    })
+
+    it('does not restart the wait on a second tap', async () => {
+      const { service, em, notifications } = buildService()
+      const alertedAt = new Date('2026-11-30T10:00:00Z')
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT, { buyerAlertedAt: alertedAt, waitEndsAt: future() }) as Record<string, unknown>
+      em.findOne.mockResolvedValueOnce(delivery)
+      await service.startBuyerWait('delivery-1', 'user-1')
+      expect(delivery.buyerAlertedAt).toBe(alertedAt)
+      expect(notifications.send).not.toHaveBeenCalled()
+    })
+
+    it('lets every failure through while the gate is off', async () => {
+      const { service, em } = buildService()
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT)
+      em.findOne.mockResolvedValueOnce(delivery)
+      await service.fail('delivery-1', 'user-1', { reason: 'ADDRESS_NOT_FOUND' })
+      expect(delivery.status).toBe(DeliveryStatus.FAILED)
+    })
+
+    it('refuses « adresse introuvable » before the wait is over when the gate is on', async () => {
+      const { service, em, settings } = buildService()
+      settings.getBuyerUnreachablePolicy.mockResolvedValue({ waitMinutes: 7, gateEnforced: true })
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.IN_TRANSIT, { waitEndsAt: future() }))
+      await expect(service.fail('delivery-1', 'user-1', { reason: 'ADDRESS_NOT_FOUND' })).rejects.toBeInstanceOf(ConflictException)
+    })
+
+    it('refuses « client absent » with no procedure at all when the gate is on', async () => {
+      const { service, em, settings } = buildService()
+      settings.getBuyerUnreachablePolicy.mockResolvedValue({ waitMinutes: 7, gateEnforced: true })
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.IN_TRANSIT))
+      await expect(service.fail('delivery-1', 'user-1', { reason: 'CUSTOMER_ABSENT' })).rejects.toBeInstanceOf(ConflictException)
+    })
+
+    it('keeps a refusal or another reason free with the gate on', async () => {
+      const { service, em, settings } = buildService()
+      settings.getBuyerUnreachablePolicy.mockResolvedValue({ waitMinutes: 7, gateEnforced: true })
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT)
+      em.findOne.mockResolvedValueOnce(delivery)
+      await service.fail('delivery-1', 'user-1', { reason: 'CUSTOMER_REFUSED' })
+      expect(delivery.status).toBe(DeliveryStatus.FAILED)
+    })
+
+    it('refuses to close before the end of the wait', async () => {
+      const { service, em } = buildService()
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.IN_TRANSIT, { waitEndsAt: future() }))
+      await expect(service.closeUnreachable('delivery-1', 'user-1')).rejects.toBeInstanceOf(ConflictException)
+    })
+
+    it('refuses to close without the buyer alerted', async () => {
+      const { service, em } = buildService()
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.IN_TRANSIT))
+      await expect(service.closeUnreachable('delivery-1', 'user-1')).rejects.toBeInstanceOf(UnprocessableEntityException)
+    })
+
+    it('closes an online run unreachable and credits the courier share', async () => {
+      const { service, em, wallet } = buildService()
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT, { waitEndsAt: past(), deliveryFee: 600, courierFee: 540 }) as Record<string, unknown>
+      em.findOne.mockResolvedValueOnce(delivery)
+      em.findOneOrFail.mockResolvedValue({ id: 'user-1' })
+      await service.closeUnreachable('delivery-1', 'user-1')
+      expect(delivery.status).toBe(DeliveryStatus.FAILED)
+      expect(delivery.failReason).toBe(DeliveryFailReason.CUSTOMER_UNREACHABLE)
+      expect(delivery.goodsRefundStatus).toBeUndefined()
+      expect(wallet.credit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({ type: 'DELIVERY_EARNING', amount: 540 }))
+      expect(wallet.debit).not.toHaveBeenCalled()
+    })
+
+    it('closes a cash run unreachable: eBio pays the share, the goods are owed back', async () => {
+      const { service, em, wallet } = buildService()
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT, { waitEndsAt: past(), deliveryFee: 600, courierFee: 540 }, 'CASH_ON_DELIVERY') as Record<string, unknown>
+      ;(delivery.order as Record<string, unknown>).totalAmount = 5600
+      ;(delivery.order as Record<string, unknown>).deliveryFee = 600
+      em.findOne.mockResolvedValueOnce(delivery)
+      em.findOneOrFail.mockResolvedValue({ id: 'user-1' })
+      await service.closeUnreachable('delivery-1', 'user-1')
+      expect(wallet.credit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({ type: 'DELIVERY_EARNING', amount: 540 }))
+      expect(wallet.post).toHaveBeenCalledWith('DELIVERY_COMMISSION', 'debit', expect.objectContaining({ type: 'DELIVERY_UNREACHABLE_COST', amount: 540 }))
+      expect(delivery.goodsRefundStatus).toBe(GoodsRefundStatus.PENDING)
+      expect(delivery.goodsRefundAmount).toBe('5000.00')
+    })
+
+    it('pays the goods back from the shop to the courier when the shop confirms the return', async () => {
+      const { service, em, execute, wallet } = buildService()
+      const delivery = buildDelivery(DeliveryStatus.FAILED, { goodsRefundStatus: GoodsRefundStatus.PENDING, goodsRefundAmount: '5000.00' })
+      em.findOne.mockResolvedValue(delivery)
+      em.findOneOrFail.mockResolvedValue({ id: 'user-1' })
+      execute.mockResolvedValueOnce([{ id: 'delivery-1' }])
+      await service.confirmParcelReturned('delivery-1', 'sup-user-1')
+      expect(wallet.getOrCreate).toHaveBeenCalledWith({ supplierId: 'supplier-1' })
+      expect(wallet.debit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({ type: 'COURIER_GOODS_REFUND', amount: 5000, allowNegative: true }))
+      expect(wallet.credit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({ type: 'COURIER_GOODS_REFUND', amount: 5000 }))
+    })
+
+    it('moves no money when the refund was already handled', async () => {
+      const { service, em, execute, wallet } = buildService()
+      em.findOne.mockResolvedValue(buildDelivery(DeliveryStatus.FAILED, { goodsRefundStatus: GoodsRefundStatus.PENDING, goodsRefundAmount: '5000.00' }))
+      execute.mockResolvedValueOnce([])
+      await expect(service.confirmParcelReturned('delivery-1', 'sup-user-1')).rejects.toBeInstanceOf(ConflictException)
+      expect(wallet.debit).not.toHaveBeenCalled()
+    })
+
+    it('refuses a return confirmation from another shop', async () => {
+      const { service, em } = buildService()
+      em.findOne.mockResolvedValue(buildDelivery(DeliveryStatus.FAILED, { goodsRefundStatus: GoodsRefundStatus.PENDING, goodsRefundAmount: '5000.00' }))
+      await expect(service.confirmParcelReturned('delivery-1', 'someone-else')).rejects.toBeInstanceOf(ForbiddenException)
+    })
+  })
+
+  describe('attached order gone its own way (012)', () => {
+    function detachedDelivery(paymentMethod: string) {
+      const delivery = buildDelivery(DeliveryStatus.IN_TRANSIT, { confirmationCode: '1234', deliveryFee: 600, courierFee: 540 }, paymentMethod) as Record<string, unknown>
+      Object.assign(delivery.order as Record<string, unknown>, { deliveryFee: 150, deliverySponsor: 'PLATFORM', sponsoredDeliveryFee: 450 })
+      return delivery
+    }
+
+    it('online: the courier gets the full share, eBio covers what the buyer did not pay', async () => {
+      const { service, em, wallet } = buildService()
+      em.findOne.mockResolvedValueOnce(detachedDelivery('FEDAPAY'))
+      em.findOneOrFail.mockResolvedValue({ id: 'user-1' })
+      await service.complete('delivery-1', 'user-1', { proofType: 'CODE', code: '1234' })
+      expect(wallet.credit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({ type: 'DELIVERY_EARNING', amount: 540 }))
+      expect(wallet.post).toHaveBeenCalledWith('MARKETING', 'debit', expect.objectContaining({ type: 'PLATFORM_MARKETING', amount: 390 }))
+    })
+
+    it('cash: the courier kept the reduced fee in hand, the rest is credited', async () => {
+      const { service, em, wallet } = buildService()
+      em.findOne.mockResolvedValueOnce(detachedDelivery('CASH_ON_DELIVERY'))
+      em.findOneOrFail.mockResolvedValue({ id: 'user-1' })
+      await service.complete('delivery-1', 'user-1', { proofType: 'CODE', code: '1234' })
+      expect(wallet.credit).toHaveBeenCalledWith('wallet-1', expect.objectContaining({ type: 'DELIVERY_EARNING', amount: 390 }))
+      expect(wallet.debit).not.toHaveBeenCalled()
+      expect(wallet.post).toHaveBeenCalledWith('MARKETING', 'debit', expect.objectContaining({ amount: 390 }))
+    })
+
+    it('refuses a courier action on an attached delivery: it follows its main run', async () => {
+      const { service, em } = buildService()
+      em.findOne.mockResolvedValueOnce(buildDelivery(DeliveryStatus.ACCEPTED, { attachedTo: { id: 'main-1' } }))
+      await expect(service.pickup('delivery-2', 'user-1')).rejects.toBeInstanceOf(ConflictException)
     })
   })
 })
